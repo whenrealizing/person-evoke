@@ -1,0 +1,29 @@
+# Secrets & private keys
+.env
+.env.*
+!.env.example
+.bridge_token
+*.pem
+*.key
+band_rpk/sign/
+
+# Runtime state & logs
+.bridge.pid
+.bridge.log
+.bridge.sha
+
+# Local data & build artifacts
+data/*.db
+data/*.db-*
+data/rpk/
+band_rpk/build/
+band_rpk/dist/
+*.rpk
+*.zip
+
+# Python / Node / macOS
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store

@@ -1,0 +1,333 @@
+<template>
+  <div class="root">
+    <div class="header">
+      <div class="status-pill" style="background-color: {{ linkColor }}">
+        <text class="pill-text">{{ sceneText }}</text>
+      </div>
+      <text class="bat-text">{{ batText }}</text>
+    </div>
+
+    <div class="mac-bar" style="border-color: {{ macBorder }}">
+      <text class="mac-label">{{ macText }}</text>
+      <text class="ratio-text">专注率 {{ ratio }}%</text>
+    </div>
+
+    <div class="timer-card" style="border-color: {{ pending ? '#f43f5e' : '#f59e0b' }}">
+      <text class="task-title">{{ title }}</text>
+      <text class="timer-big" style="color: {{ pending ? '#fb7185' : '#f8fafc' }}">{{ timerText }}</text>
+      <text class="hint-text">{{ hintText }}</text>
+    </div>
+
+    <div class="btn-row">
+      <div class="btn btn-ok" onclick="sendAction('checkin', 0, '')">
+        <text class="btn-txt">打卡 ✓</text>
+      </div>
+      <div class="btn btn-warn" onclick="sendAction('extend', 5, '')">
+        <text class="btn-txt">+5 分钟</text>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <div class="btn btn-purple" onclick="sendAction('scene', 0, 'deep_focus')">
+        <text class="btn-txt">深度冲刺</text>
+      </div>
+      <div class="btn btn-blue" onclick="sendAction('scene', 0, 'daily')">
+        <text class="btn-txt">日常办公</text>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <div class="btn btn-ghost" onclick="sendAction('sync', 0, '')">
+        <text class="btn-txt">刷新同步</text>
+      </div>
+      <div class="btn btn-ghost" onclick="exitApp">
+        <text class="btn-txt">退出返回</text>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+import app from "@system.app"
+import router from "@system.router"
+import interconnect from "@system.interconnect"
+import vibrator from "@system.vibrator"
+
+export default {
+  private: {
+    conn: null,
+    timerId: null,
+    rxSeq: 0,
+    active: false,
+    pending: false,
+    remSec: 1500,
+    title: "Person Evoke",
+    scene: "daily",
+    macApp: "等待同步",
+    macCat: "neutral",
+    ratio: 100,
+    bat: "--",
+    weather: "",
+    hintText: "等待电脑 Agent 下发状态",
+  },
+  computed: {
+    timerText() {
+      const s = Math.max(0, Math.floor(this.remSec))
+      const m = Math.floor(s / 60)
+      const sec = s % 60
+      return `${m < 10 ? "0" : ""}${m}:${sec < 10 ? "0" : ""}${sec}`
+    },
+    sceneText() {
+      if (this.scene === "deep_focus") return "冲刺"
+      if (this.scene === "rest") return "勿扰"
+      return "办公"
+    },
+    linkColor() {
+      if (this.scene === "deep_focus") return "#d97706"
+      if (this.scene === "rest") return "#475569"
+      return "#059669"
+    },
+    macBorder() {
+      if (this.macCat === "focus") return "#10b981"
+      if (this.macCat === "distraction") return "#f43f5e"
+      return "#334155"
+    },
+    macText() {
+      return `Mac: ${this.macApp || "--"}`
+    },
+    batText() {
+      return this.weather ? `${this.weather} · ${this.bat}%` : `${this.bat}%`
+    }
+  },
+  onInit() {
+    this.conn = interconnect.instance()
+    this.conn.onmessage = (evt) => {
+      try {
+        let raw = evt && evt.data !== undefined ? evt.data : evt
+        if (typeof raw === "string") {
+          raw = JSON.parse(raw)
+        }
+        if (typeof raw === "string") {
+          raw = JSON.parse(raw)
+        }
+        const d = raw || {}
+        this.rxSeq += 1
+
+        const nextTitle = d.t !== undefined ? d.t : d.title
+        const nextActive = typeof d.a === "boolean" ? d.a : d.focus_active
+        const nextRem = typeof d.r === "number" ? d.r : d.rem_sec
+        const nextCheckin = typeof d.c === "boolean" ? d.c : d.checkin
+        const nextMacApp = d.m !== undefined ? d.m : d.mac_app
+        const nextMacCat = d.mc || d.mac_cat
+        const nextRatio = typeof d.rt === "number" ? d.rt : d.ratio
+        const nextBat = d.b !== undefined ? d.b : d.bat
+        const nextWeather = d.w !== undefined ? d.w : d.weather
+        const nextScene = d.s || d.scene
+        const nextAlert = d.msg !== undefined ? d.msg : d.alert_text
+
+        if (nextTitle !== undefined && nextTitle !== null) this.title = String(nextTitle)
+        if (typeof nextActive === "boolean") this.active = nextActive
+        if (typeof nextRem === "number") this.remSec = nextRem
+        if (typeof nextCheckin === "boolean") this.pending = nextCheckin
+        if (nextMacApp !== undefined && nextMacApp !== null) this.macApp = String(nextMacApp)
+        if (nextMacCat) this.macCat = String(nextMacCat)
+        if (typeof nextRatio === "number") this.ratio = nextRatio
+        if (nextBat !== undefined && nextBat !== null) this.bat = String(nextBat)
+        if (nextWeather !== undefined && nextWeather !== null) this.weather = String(nextWeather)
+        if (nextScene) this.scene = String(nextScene)
+
+        if (nextAlert) {
+          this.hintText = String(nextAlert)
+          try {
+            vibrator.vibrate({ mode: "short" })
+          } catch (e) {}
+        } else if (this.pending) {
+          this.hintText = "⏰ 请点「打卡」确认学习"
+          try {
+            vibrator.vibrate({ mode: "short" })
+          } catch (e) {}
+        } else {
+          this.hintText = this.active ? "正在本地+云端联合监督" : "待机中 · 双向互联已就绪"
+        }
+      } catch (e) {
+        this.hintText = "消息解析失败"
+      }
+    }
+    this.conn.onopen = () => {
+      if (this.rxSeq === 0) {
+        this.hintText = "通道已就绪"
+      }
+    }
+    this.conn.onclose = () => {
+      this.hintText = "互联通道已断开"
+    }
+    this.conn.onerror = () => {
+      this.hintText = "互联异常"
+    }
+    this.timerId = setInterval(() => {
+      if (this.active && this.remSec > 0) {
+        this.remSec -= 1
+      }
+    }, 1000)
+  },
+  onDestroy() {
+    if (this.timerId) clearInterval(this.timerId)
+  },
+  exitApp() {
+    if (this.timerId) {
+      clearInterval(this.timerId)
+      this.timerId = null
+    }
+    try {
+      vibrator.vibrate({ mode: "short" })
+    } catch (e) {}
+    try {
+      if (app && typeof app.terminate === "function") {
+        app.terminate()
+        return
+      }
+    } catch (e) {}
+    try {
+      if (router && typeof router.back === "function") {
+        router.back()
+      }
+    } catch (e) {}
+  },
+  _sendPayload(dataPayload, allowStringFallback, rawObj) {
+    const sentSeq = this.rxSeq
+    this.conn.send({
+      data: dataPayload,
+      success: () => {
+        if (this.rxSeq === sentSeq) {
+          this.hintText = "已送达，等待同步..."
+        }
+      },
+      fail: (err, code) => {
+        const errCode = (code !== undefined && code !== null)
+          ? code
+          : (err && err.code !== undefined ? err.code : (err && err.errCode !== undefined ? err.errCode : ""))
+        const errMsg = (err && typeof err === "object")
+          ? String(err.data || err.errMsg || err.message || JSON.stringify(err))
+          : String(err || "")
+        if (allowStringFallback && (errCode == 202 || errCode == 1004 || errCode === "")) {
+          this._sendPayload(JSON.stringify(rawObj), false, rawObj)
+          return
+        }
+        this.hintText = errMsg ? `失败[${errCode}] ${errMsg}` : `失败[${errCode}]`
+      }
+    })
+  },
+  sendAction(action, minutes, scene) {
+    try {
+      vibrator.vibrate({ mode: "short" })
+    } catch (e) {}
+    const payload = { action }
+    if (minutes) payload.minutes = minutes
+    if (scene) payload.scene = scene
+    this.hintText = "正在同步..."
+    if (!this.conn) {
+      this.hintText = "互联通道未初始化"
+      return
+    }
+    this._sendPayload(payload, true, payload)
+  }
+}
+</script>
+
+<style>
+.root {
+  flex-direction: column;
+  width: 336px;
+  height: 480px;
+  background-color: #07090f;
+  padding: 16px 14px;
+  justify-content: space-between;
+}
+.header {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+.status-pill {
+  padding: 4px 12px;
+  border-radius: 16px;
+}
+.pill-text {
+  font-size: 20px;
+  color: #ffffff;
+  font-weight: bold;
+}
+.bat-text {
+  font-size: 20px;
+  color: #94a3b8;
+}
+.mac-bar {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  background-color: #111726;
+  border-width: 2px;
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.mac-label {
+  font-size: 20px;
+  color: #e2e8f0;
+  lines: 1;
+  text-overflow: ellipsis;
+  width: 170px;
+}
+.ratio-text {
+  font-size: 18px;
+  color: #34d399;
+}
+.timer-card {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #0f172a;
+  border-width: 2px;
+  border-radius: 20px;
+  padding: 10px 10px;
+}
+.task-title {
+  font-size: 22px;
+  color: #fbbf24;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+.timer-big {
+  font-size: 48px;
+  font-weight: bold;
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+.hint-text {
+  font-size: 15px;
+  color: #94a3b8;
+  lines: 3;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+.btn-row {
+  flex-direction: row;
+  justify-content: space-between;
+}
+.btn {
+  width: 148px;
+  height: 48px;
+  border-radius: 14px;
+  justify-content: center;
+  align-items: center;
+}
+.btn-ok { background-color: #059669; }
+.btn-warn { background-color: #d97706; }
+.btn-blue { background-color: #0284c7; }
+.btn-purple { background-color: #7c3aed; }
+.btn-ghost { background-color: #1e293b; border-width: 1px; border-color: #475569; }
+.btn-txt {
+  font-size: 20px;
+  color: #ffffff;
+  font-weight: bold;
+}
+</style>

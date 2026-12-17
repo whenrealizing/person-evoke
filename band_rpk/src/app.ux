@@ -1,0 +1,10 @@
+<script>
+export default {
+  onCreate() {
+    console.info("Person Evoke Vela App created")
+  },
+  onDestroy() {
+    console.info("Person Evoke Vela App destroyed")
+  }
+}
+</script>

@@ -1,0 +1,37 @@
+{
+  "package": "com.personevoke.band",
+  "name": "Person Evoke",
+  "versionName": "1.0.7",
+  "versionCode": 8,
+  "minPlatformVersion": 1000,
+  "icon": "/common/logo.png",
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    {
+      "name": "system.app"
+    },
+    {
+      "name": "system.router"
+    },
+    {
+      "name": "system.interconnect"
+    },
+    {
+      "name": "system.vibrator"
+    }
+  ],
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      }
+    }
+  },
+  "config": {
+    "logLevel": "log",
+    "designWidth": 336
+  }
+}

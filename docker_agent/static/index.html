@@ -1,0 +1,2857 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Person Evoke · 智能手环个人监督中枢</title>
+  <style>
+    :root {
+      --bg: #07090f;
+      --bg-card: rgba(18, 24, 38, 0.70);
+      --bg-card-hover: rgba(24, 32, 50, 0.85);
+      --bg-input: rgba(10, 14, 24, 0.86);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --text: #f1f5f9;
+      --text-2: #cbd5e1;
+      --muted: #7e8da6;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.14);
+      --ok: #10b981;
+      --ok-soft: rgba(16, 185, 129, 0.14);
+      --err: #f43f5e;
+      --err-soft: rgba(244, 63, 94, 0.14);
+      --blue: #38bdf8;
+      --blue-soft: rgba(56, 189, 248, 0.14);
+      --indigo: #818cf8;
+      --indigo-soft: rgba(129, 140, 248, 0.14);
+      --radius: 18px;
+      --shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Inter", sans-serif;
+      color: var(--text);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(880px 500px at 88% -10%, rgba(99, 102, 241, 0.15), transparent 65%),
+        radial-gradient(720px 440px at 16% 0%, rgba(245, 158, 11, 0.10), transparent 60%),
+        radial-gradient(600px 480px at 70% 100%, rgba(16, 185, 129, 0.08), transparent 65%);
+      background-attachment: fixed;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell { display: flex; min-height: 100vh; }
+
+    /* Sidebar */
+    .sidebar {
+      width: 244px;
+      flex-shrink: 0;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      padding: 20px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      background: rgba(10, 14, 24, 0.80);
+      backdrop-filter: blur(22px);
+      border-right: 1px solid var(--border);
+      z-index: 30;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 2px 4px; }
+    .brand-mark {
+      width: 36px; height: 36px; border-radius: 11px;
+      background: linear-gradient(135deg, #f59e0b 0%, #f97316 55%, #ec4899 100%);
+      display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #0b0e14;
+      box-shadow: 0 8px 20px rgba(245, 158, 11, 0.32); flex-shrink: 0;
+    }
+    .brand-title { font-size: 15px; font-weight: 700; letter-spacing: -0.2px; }
+    .brand-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+    .band-widget {
+      background: linear-gradient(160deg, rgba(30, 41, 59, 0.55), rgba(15, 23, 42, 0.72));
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .status-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 600; }
+    .dot-wrap { display: inline-flex; align-items: center; gap: 7px; }
+    .dot { width: 8px; height: 8px; border-radius: 999px; background: var(--muted); flex-shrink: 0; }
+    .dot.ok { background: var(--ok); animation: pulse-ok 2.2s infinite; }
+    .dot.warn { background: var(--accent); }
+    .dot.err { background: var(--err); }
+    @keyframes pulse-ok {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+      70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    .mini-bat-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+    .mini-bat-track { flex: 1; height: 6px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden; }
+    .mini-bat-fill { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #10b981, #34d399); transition: width 0.45s ease; }
+
+    .nav-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .nav-item {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 12px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.16s ease; text-align: left; font-family: inherit;
+    }
+    .nav-item:hover { background: rgba(255,255,255,0.04); color: var(--text); }
+    .nav-item.active {
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.04));
+      border-color: rgba(245, 158, 11, 0.28); color: #fbbf24;
+    }
+    .nav-left { display: flex; align-items: center; gap: 10px; }
+    .nav-pill {
+      font-size: 11px; padding: 2px 7px; border-radius: 999px;
+      background: rgba(255,255,255,0.07); color: var(--text-2); font-variant-numeric: tabular-nums;
+    }
+    .nav-pill.live { background: var(--accent-soft); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+
+    .sidebar-foot {
+      border-top: 1px solid var(--border); padding-top: 12px;
+      display: flex; flex-direction: column; gap: 8px; font-size: 11px; color: var(--muted);
+    }
+
+    /* Main Layout */
+    .main-area { flex: 1; min-width: 0; padding: 20px 26px 48px; }
+    .container { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+    /* Global Command Bar & Scene Strip */
+    .top-bar {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      background: rgba(15, 20, 34, 0.72); backdrop-filter: blur(18px);
+      border: 1px solid var(--border); border-radius: 16px; padding: 10px 14px;
+      box-shadow: 0 12px 34px rgba(0,0,0,0.35);
+    }
+    .cmd-box {
+      flex: 1; min-width: 240px; display: flex; align-items: center; gap: 8px;
+      background: rgba(7, 10, 18, 0.85); border: 1px solid var(--border);
+      border-radius: 11px; padding: 4px 6px 4px 12px; transition: border-color .16s;
+    }
+    .cmd-box:focus-within { border-color: rgba(245, 158, 11, 0.55); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.12); }
+    .cmd-box input {
+      border: 0; background: transparent; padding: 6px 4px; box-shadow: none !important;
+      font-size: 13px; color: var(--text);
+    }
+    .kbd-hint {
+      font-size: 11px; color: var(--muted); background: rgba(255,255,255,0.06);
+      padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border); flex-shrink: 0;
+    }
+    .scene-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .scene-btn {
+      border: 1px solid var(--border); background: rgba(255,255,255,0.03);
+      color: var(--text-2); padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all .16s; font-family: inherit;
+    }
+    .scene-btn:hover { background: rgba(255,255,255,0.08); }
+    .scene-btn.active {
+      background: var(--accent-soft); border-color: rgba(245, 158, 11, 0.45); color: #fbbf24;
+    }
+    .cmd-reply-bar {
+      padding: 10px 14px; border-radius: 12px;
+      background: rgba(56, 189, 248, 0.10); border: 1px solid rgba(56, 189, 248, 0.28);
+      font-size: 13px; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+
+    .page-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+    .page-head h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.4px; }
+    .page-head p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .grid-hero { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
+    @media (max-width: 1020px) { .grid-2, .grid-3, .grid-hero { grid-template-columns: 1fr; } }
+    @media (max-width: 820px) {
+      .app-shell { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--border); }
+      .nav-list { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+      .nav-item { width: auto; white-space: nowrap; }
+      .main-area { padding: 14px 14px 40px; }
+    }
+
+    .card {
+      background: var(--bg-card); backdrop-filter: blur(18px);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px 20px; box-shadow: var(--shadow); transition: border-color 0.2s ease;
+    }
+    .card:hover { border-color: var(--border-strong); }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .card-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .card-sub { font-size: 12px; color: var(--muted); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 13px; border-radius: 10px; border: 1px solid var(--border-strong);
+      background: rgba(255,255,255,0.04); color: var(--text); font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease; font-family: inherit;
+    }
+    .btn:hover { background: rgba(255,255,255,0.09); border-color: rgba(255,255,255,0.22); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, #f59e0b, #f97316); color: #0b0e14;
+      border-color: transparent; box-shadow: 0 6px 18px rgba(245, 158, 11, 0.25);
+    }
+    .btn-primary:hover { filter: brightness(1.07); background: linear-gradient(135deg, #f59e0b, #f97316); }
+    .btn-ok { background: var(--ok-soft); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
+    .btn-ok:hover { background: rgba(16, 185, 129, 0.22); }
+    .btn-danger { background: var(--err-soft); color: #fb7185; border-color: rgba(244, 63, 94, 0.3); }
+    .btn-danger:hover { background: rgba(244, 63, 94, 0.22); }
+    .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
+    .btn-ghost:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    .btn-icon { width: 30px; height: 30px; padding: 0; border-radius: 8px; }
+
+    /* Inputs & Switches */
+    .field { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 120px; }
+    .field-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+    input, select, textarea {
+      width: 100%; background: var(--bg-input); border: 1px solid var(--border);
+      color: var(--text); padding: 9px 12px; border-radius: 10px; font-size: 13px;
+      font-family: inherit; outline: none; transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: rgba(245, 158, 11, 0.6); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.12);
+    }
+    textarea { min-height: 110px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.5; }
+
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 12px; border-radius: 12px;
+      background: rgba(255,255,255,0.025); border: 1px solid var(--border);
+    }
+    .switch-label { font-size: 13px; font-weight: 500; color: var(--text-2); }
+    .switch-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .switch { position: relative; display: inline-block; width: 42px; height: 24px; flex-shrink: 0; cursor: pointer; }
+    .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .switch-slider {
+      position: absolute; inset: 0; border-radius: 999px;
+      background: rgba(148, 163, 184, 0.25); border: 1px solid rgba(255,255,255,0.12); transition: all 0.2s ease;
+    }
+    .switch-slider::before {
+      content: ""; position: absolute; width: 18px; height: 18px; left: 2px; top: 2px;
+      border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .switch input:checked + .switch-slider { background: linear-gradient(135deg, #10b981, #059669); border-color: rgba(16, 185, 129, 0.5); }
+    .switch input:checked + .switch-slider::before { transform: translateX(18px); }
+
+    .seg-group {
+      display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px;
+      border-radius: 11px; background: rgba(10, 14, 24, 0.85); border: 1px solid var(--border);
+    }
+    .seg-btn {
+      border: 0; background: transparent; color: var(--muted); padding: 6px 12px;
+      border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; font-family: inherit;
+    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active { background: rgba(255,255,255,0.1); color: var(--text); }
+    .seg-btn.active.amber { background: var(--accent-soft); color: #fbbf24; }
+
+    .chip {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.06);
+      border: 1px solid var(--border); color: var(--text-2);
+    }
+    .chip.ok { background: var(--ok-soft); border-color: rgba(16, 185, 129, 0.32); color: #34d399; }
+    .chip.err { background: var(--err-soft); border-color: rgba(244, 63, 94, 0.35); color: #fb7185; }
+    .chip.warn { background: var(--accent-soft); border-color: rgba(245, 158, 11, 0.35); color: #fbbf24; }
+    .chip.blue { background: var(--blue-soft); border-color: rgba(56, 189, 248, 0.32); color: #7dd3fc; }
+
+    /* Hero Status Strip */
+    .status-strip {
+      display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 14px;
+    }
+    @media (max-width: 960px) { .status-strip { grid-template-columns: 1fr; } }
+
+    .ring-mini {
+      display: flex; align-items: center; gap: 16px;
+    }
+    .ring-box { position: relative; width: 92px; height: 92px; display: grid; place-items: center; flex-shrink: 0; }
+    .ring-box svg { transform: rotate(-90deg); }
+    .ring-center { position: absolute; text-align: center; }
+    .ring-val { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+    .ring-sub { font-size: 10px; color: var(--muted); margin-top: 3px; }
+    .stat-mini-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; flex: 1; }
+    .stat-mini {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+      border-radius: 12px; padding: 9px 10px;
+    }
+    .stat-mini .lbl { font-size: 11px; color: var(--muted); }
+    .stat-mini .val { font-size: 17px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+
+    /* Focus Ring */
+    .focus-hero {
+      display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: center;
+    }
+    @media (max-width: 720px) { .focus-hero { grid-template-columns: 1fr; justify-items: center; } }
+    .focus-ring-box { position: relative; width: 170px; height: 170px; display: grid; place-items: center; }
+    .focus-ring-box svg { transform: rotate(-90deg); }
+    .focus-time-big { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+
+    .alert-banner {
+      padding: 12px 14px; border-radius: 12px;
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(249, 115, 22, 0.08));
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .alert-banner.danger {
+      background: linear-gradient(135deg, rgba(244, 63, 94, 0.22), rgba(244, 63, 94, 0.08));
+      border-color: rgba(244, 63, 94, 0.55);
+    }
+
+    /* Feeds & Cards */
+    .feed { display: flex; flex-direction: column; gap: 8px; }
+    .feed-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 12px; border-radius: 12px;
+      background: rgba(255,255,255,0.025); border: 1px solid var(--border); font-size: 12.5px;
+    }
+    .feed-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+    .feed-detail { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .feed-time { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+    .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+    .item-list { display: flex; flex-direction: column; gap: 10px; }
+    .alarm-card {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 15px;
+      padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; transition: all 0.16s ease;
+    }
+    .alarm-card:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+    .alarm-top { display: flex; justify-content: space-between; align-items: center; }
+    .alarm-time { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.5px; }
+    .alarm-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+    .row-card {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 13px;
+      padding: 11px 14px; display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap; transition: all 0.16s ease;
+    }
+    .row-card:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+    .row-card.accent-left { border-left: 3px solid var(--accent); }
+    .row-card.danger-left { border-left: 3px solid var(--err); }
+
+    .date-badge {
+      width: 44px; height: 44px; border-radius: 11px;
+      background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.25);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      flex-shrink: 0; font-variant-numeric: tabular-nums;
+    }
+    .date-badge .m { font-size: 10px; color: #fbbf24; font-weight: 700; }
+    .date-badge .d { font-size: 15px; font-weight: 800; line-height: 1.1; }
+
+    .wd-pills { display: flex; gap: 7px; flex-wrap: wrap; }
+    .wd-pill {
+      width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--border-strong);
+      background: rgba(255,255,255,0.03); color: var(--muted); font-size: 12px; font-weight: 700;
+      display: grid; place-items: center; cursor: pointer; user-select: none;
+    }
+    .wd-pill input { display: none; }
+    .wd-pill.checked { background: var(--accent-soft); border-color: var(--accent); color: #fbbf24; }
+
+    .spark-wrap {
+      width: 100%; height: 125px; background: rgba(10, 14, 24, 0.55);
+      border: 1px solid var(--border); border-radius: 13px; padding: 8px; overflow: hidden;
+    }
+    .day-bar-wrap { padding: 13px; border-radius: 13px; background: rgba(10, 14, 24, 0.65); border: 1px solid var(--border); }
+    .day-bar { position: relative; height: 15px; border-radius: 999px; background: rgba(255,255,255,0.06); overflow: hidden; margin: 9px 0 6px; }
+    .day-bar-active { position: absolute; top: 0; bottom: 0; background: linear-gradient(90deg, rgba(16,185,129,0.65), rgba(56,189,248,0.65)); border-radius: 999px; }
+    .day-bar-lunch { position: absolute; top: 0; bottom: 0; background: rgba(245,158,11,0.72); }
+    .day-ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(4, 6, 12, 0.72); backdrop-filter: blur(8px);
+      display: grid; place-items: center; padding: 18px; z-index: 60;
+    }
+    .modal {
+      width: 100%; max-width: 520px; background: #111726; border: 1px solid var(--border-strong);
+      border-radius: 20px; padding: 22px; box-shadow: 0 30px 70px rgba(0,0,0,0.65);
+      display: flex; flex-direction: column; gap: 14px; max-height: 90vh; overflow-y: auto;
+    }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; }
+    .modal-head h3 { margin: 0; font-size: 16px; }
+
+    pre {
+      margin: 0; background: #070a12; border: 1px solid var(--border); padding: 13px;
+      border-radius: 12px; overflow-x: auto; font-size: 12px; line-height: 1.5; color: #cbd5e1;
+    }
+    .toast {
+      position: fixed; right: 22px; bottom: 22px; max-width: 400px; z-index: 80;
+      background: rgba(15, 22, 36, 0.96); backdrop-filter: blur(12px);
+      border: 1px solid var(--border-strong); border-left: 4px solid var(--accent);
+      padding: 12px 16px; border-radius: 12px; font-size: 13px; box-shadow: 0 18px 45px rgba(0,0,0,0.55);
+    }
+    .toast.ok { border-left-color: var(--ok); }
+    .toast.err { border-left-color: var(--err); }
+
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .col { display: flex; flex-direction: column; gap: 12px; }
+    .empty-state { padding: 22px 14px; text-align: center; color: var(--muted); font-size: 13px; border: 1px dashed var(--border); border-radius: 13px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Minimalist 3+1 Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">PE</div>
+        <div>
+          <div class="brand-title">Person Evoke</div>
+          <div class="brand-sub">Band 9 Pro Agent 驾驶舱</div>
+        </div>
+      </div>
+
+      <div class="band-widget">
+        <div class="status-line">
+          <span class="dot-wrap">
+            <span id="sb-band-dot" class="dot"></span>
+            <span id="sb-band-text">手环未连接</span>
+          </span>
+          <span class="row" style="gap: 4px;">
+            <span id="sync-elapsed-chip" class="chip hidden" style="font-variant-numeric: tabular-nums;">--ms</span>
+            <span id="sb-chg-tag" class="chip hidden">⚡</span>
+          </span>
+        </div>
+        <div class="mini-bat-row">
+          <div class="mini-bat-track"><div id="sb-bat-fill" class="mini-bat-fill"></div></div>
+          <span id="sb-bat-val">--%</span>
+        </div>
+        <button class="btn btn-primary btn-sm" id="btn-sync-all" onclick="syncAllBand(false)" style="width: 100%;">
+          同步手环状态
+        </button>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="home">
+          <span class="nav-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            今日中枢
+          </span>
+          <span id="nav-pill-study" class="nav-pill">0</span>
+        </button>
+        <button class="nav-item" data-tab="insights">
+          <span class="nav-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            专注与数据
+          </span>
+          <span id="nav-pill-focus" class="nav-pill">100%</span>
+        </button>
+        <button class="nav-item" data-tab="schedule">
+          <span class="nav-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            日程与闹钟
+          </span>
+          <span id="nav-pill-sched" class="nav-pill">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button class="nav-item" data-tab="settings" style="padding: 9px 10px;">
+          <span class="nav-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            系统与设置
+          </span>
+        </button>
+        <div class="status-line">
+          <span class="dot-wrap"><span id="sb-live-dot" class="dot"></span><span id="sb-live-text">连接检查中</span></span>
+          <span id="sb-time" style="font-variant-numeric: tabular-nums;">--:--:--</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <div class="container">
+        <!-- Global Command & Scene Strip -->
+        <div class="top-bar">
+          <form class="cmd-box" onsubmit="event.preventDefault(); runNlCommand();">
+            <input id="cmd-input" placeholder="对 Agent 下达指令：例如「专注45分钟 写论文 开勿扰」「07:30 闹钟 起床」「同步天气 上海」「推送简报」" />
+            <span class="kbd-hint">⌘K</span>
+            <button id="cmd-send-btn" type="submit" class="btn btn-primary btn-sm">执行</button>
+          </form>
+          <div class="scene-pills" id="scene-pills">
+            <button type="button" class="scene-btn" data-scene="deep_focus" onclick="applyScene('deep_focus', this)">深度冲刺</button>
+            <button type="button" class="scene-btn active" data-scene="daily" onclick="applyScene('daily', this)">日常办公</button>
+            <button type="button" class="scene-btn" data-scene="rest" onclick="applyScene('rest', this)">午休勿扰</button>
+          </div>
+        </div>
+        <div id="cmd-reply-bar" class="cmd-reply-bar hidden">
+          <span id="cmd-reply-text"></span>
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('cmd-reply-bar').classList.add('hidden')">✕</button>
+        </div>
+
+        <!-- VIEW 1: TODAY HUB -->
+        <section id="tab-home" class="tab-panel col" style="gap: 16px;">
+          <!-- Top Compact Status Strip -->
+          <div class="status-strip">
+            <div class="card ring-mini">
+              <div class="ring-box">
+                <svg width="92" height="92" viewBox="0 0 92 92">
+                  <circle cx="46" cy="46" r="38" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="8" />
+                  <circle id="bat-ring-arc" cx="46" cy="46" r="38" fill="none" stroke="#10b981" stroke-width="8"
+                          stroke-linecap="round" stroke-dasharray="238.76" stroke-dashoffset="238.76"
+                          style="transition: stroke-dashoffset 0.55s ease;" />
+                </svg>
+                <div class="ring-center">
+                  <div class="ring-val" id="m-bat">--%</div>
+                  <div class="ring-sub" id="m-chg">手环</div>
+                </div>
+              </div>
+              <div class="stat-mini-grid">
+                <div class="stat-mini"><div class="lbl">步数</div><div class="val" id="m-steps">--</div></div>
+                <div class="stat-mini"><div class="lbl">心率</div><div class="val" id="m-hr">--</div></div>
+                <div class="stat-mini"><div class="lbl">专注率</div><div class="val" id="m-focus-ratio" style="color:var(--ok);">100%</div></div>
+                <div class="stat-mini"><div class="lbl">血氧</div><div class="val" id="m-spo2" style="color:#22d3ee;">--</div></div>
+                <div class="stat-mini"><div class="lbl">压力</div><div class="val" id="m-stress" style="color:#a78bfa;">--</div></div>
+                <div class="stat-mini"><div class="lbl">睡眠</div><div class="val" id="m-sleep" style="color:#60a5fa;">--</div></div>
+              </div>
+            </div>
+
+            <!-- Watchface Weather Card -->
+            <div class="card row" style="justify-content: space-between; align-items: center;">
+              <div>
+                <div class="card-sub">表盘天气 · <span id="w-city">Beijing</span></div>
+                <div class="row" style="gap: 8px; align-items: baseline; margin-top: 4px;">
+                  <span style="font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums;" id="w-temp">--°C</span>
+                  <span class="chip blue" id="w-cond">未同步</span>
+                </div>
+                <div class="card-sub" style="margin-top: 4px;" id="w-meta">手环断手机时自动回填预报</div>
+              </div>
+              <div class="col" style="gap: 6px; align-items: flex-end;">
+                <button class="btn btn-sm" id="btn-sync-weather" onclick="syncWeatherNow(this)">同步表盘</button>
+                <button class="btn btn-ghost btn-sm" onclick="autoLocateWeather(this)">自动定位</button>
+              </div>
+            </div>
+
+            <!-- Live Mac Window + DND Card -->
+            <div class="card col" style="gap: 10px; justify-content: center;">
+              <div class="row" style="justify-content: space-between;">
+                <div style="min-width: 0; flex: 1;">
+                  <div class="card-sub">Mac 当前活跃</div>
+                  <div class="row" style="gap: 6px; margin-top: 3px;">
+                    <strong id="home-mac-app" style="font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 170px;">检测中...</strong>
+                    <span id="home-mac-cat" class="chip">neutral</span>
+                  </div>
+                </div>
+                <button class="btn btn-sm" onclick="triggerVibrate(this)">震动</button>
+              </div>
+              <div class="switch-row" style="padding: 8px 11px;">
+                <span class="switch-label">手环勿扰模式 (DND)</span>
+                <label class="switch"><input type="checkbox" id="dnd-toggle" onchange="toggleDnd(this.checked)" /><span class="switch-slider"></span></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Primary Focus Card -->
+          <div class="card">
+            <div id="focus-checkin-alert" class="alert-banner hidden" style="margin-bottom: 14px;">
+              <div>
+                <strong id="checkin-alert-title">⏰ 请确认你在学习！</strong>
+                <div class="card-sub" id="checkin-alert-sub" style="color: var(--text-2); margin-top: 2px;">--</div>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="checkinFocus(this)">立即打卡 ✓</button>
+            </div>
+
+            <div class="focus-hero">
+              <div class="focus-ring-box">
+                <svg width="170" height="170" viewBox="0 0 170 170">
+                  <circle cx="85" cy="85" r="74" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="10" />
+                  <circle id="focus-ring-arc" cx="85" cy="85" r="74" fill="none" stroke="#f59e0b" stroke-width="10"
+                          stroke-linecap="round" stroke-dasharray="464.96" stroke-dashoffset="0"
+                          style="transition: stroke-dashoffset 0.5s ease;" />
+                </svg>
+                <div class="ring-center">
+                  <div class="focus-time-big" id="focus-timer-text">25:00</div>
+                  <div class="ring-sub" id="focus-ring-sub">准备就绪</div>
+                </div>
+              </div>
+
+              <div id="focus-idle-pane" class="col" style="gap: 12px;">
+                <div class="row" style="justify-content: space-between;">
+                  <div>
+                    <div class="card-title">开启专注监督 <span class="chip">联动防摸鱼与音乐屏</span></div>
+                    <div class="card-sub">启动后将在手环同步进度，浏览黑名单网页或应用超时会震动提醒</div>
+                  </div>
+                </div>
+                <div class="row">
+                  <div class="field" style="flex: 2; min-width: 180px;">
+                    <input id="focus-title" value="深度专注学习" placeholder="此刻准备专注做什么？" />
+                  </div>
+                  <div class="seg-group" id="focus-preset-seg">
+                    <button type="button" class="seg-btn active amber" onclick="setFocusPreset(25, this)">25m</button>
+                    <button type="button" class="seg-btn" onclick="setFocusPreset(45, this)">45m</button>
+                    <button type="button" class="seg-btn" onclick="setFocusPreset(60, this)">60m</button>
+                    <button type="button" class="seg-btn" onclick="setFocusPreset(90, this)">90m</button>
+                  </div>
+                  <select id="focus-strict-sel" style="width: 105px; flex: 0 0 auto;">
+                    <option value="gentle">温和</option>
+                    <option value="normal" selected>标准</option>
+                    <option value="strict">严格</option>
+                  </select>
+                  <button class="btn btn-primary" id="btn-focus-start" onclick="startFocus(this)">开始专注</button>
+                </div>
+              </div>
+
+              <div id="focus-active-pane" class="col hidden" style="gap: 12px;">
+                <div class="row" style="justify-content: space-between;">
+                  <div>
+                    <div class="card-title"><span id="focus-active-title">--</span> <span id="focus-active-strict" class="chip warn">标准</span></div>
+                    <div class="card-sub" id="focus-active-meta">--</div>
+                  </div>
+                </div>
+                <div class="row">
+                  <button class="btn btn-ok" onclick="checkinFocus(this)">已打卡 ✓</button>
+                  <button class="btn" onclick="extendFocusNow(this)">+5 分钟</button>
+                  <button class="btn btn-danger" onclick="stopFocus('completed', true, this)">完成专注</button>
+                  <button class="btn btn-ghost" onclick="stopFocus('aborted', false, this)">提前中止</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Home Bottom Split: Timeline & AI Briefing + Quick Notify -->
+          <div class="grid-2">
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 4px;">
+                <div>
+                  <div class="card-title">今日行动时间线</div>
+                  <div class="card-sub">待办任务 · 近期日历 · 循环提醒统一视图</div>
+                </div>
+                <button class="btn btn-sm" onclick="switchTab('schedule')">管理日程</button>
+              </div>
+              <div class="feed" id="home-timeline" style="max-height: 280px; overflow-y: auto;"></div>
+            </div>
+
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 4px;">
+                <div>
+                  <div class="card-title">AI 状态简报 & 快捷推送</div>
+                  <div class="card-sub" id="briefing-time">实时汇总中...</div>
+                </div>
+                <div class="row">
+                  <button class="btn btn-sm" id="btn-brief-refresh" onclick="loadAgentBriefing(this)">刷新</button>
+                  <button class="btn btn-primary btn-sm" id="btn-brief-push" onclick="pushAgentBriefing(this)">推送到手环</button>
+                </div>
+              </div>
+              <div style="padding: 13px; border-radius: 13px; background: rgba(10,14,24,0.65); border: 1px solid var(--border);">
+                <div id="briefing-summary" style="font-size: 13.5px; font-weight: 700; margin-bottom: 6px;">正在生成今日状态简报...</div>
+                <div id="briefing-rec" style="font-size: 12.5px; color: #34d399; line-height: 1.5;">--</div>
+                <div id="briefing-pills" class="row" style="gap: 6px; margin-top: 10px;"></div>
+              </div>
+              <div class="row" style="gap: 8px; margin-top: 4px;">
+                <input id="quick-msg" placeholder="快速推一条提醒到手环屏幕（例如：记得喝水！）" style="flex: 1;" />
+                <select id="quick-lvl" style="width: 100px; flex: 0 0 auto;">
+                  <option value="gentle">温和</option>
+                  <option value="normal" selected>震动</option>
+                  <option value="urgent">紧急</option>
+                </select>
+                <button class="btn btn-ok" onclick="sendQuickNotify(this)">发送</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: INSIGHTS & STUDY -->
+        <section id="tab-insights" class="tab-panel hidden col" style="gap: 16px;">
+          <div class="page-head">
+            <div>
+              <h1>专注复盘 & 防摸鱼监控</h1>
+              <p>支持识别浏览器当前网页域名与桌面应用，配合体征趋势与学习任务管理</p>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm" onclick="openModal('modal-distract-rules')">防摸鱼规则设置</button>
+              <button class="btn btn-primary btn-sm" onclick="openTaskModal()">+ 新建学习任务</button>
+            </div>
+          </div>
+
+          <!-- Unified Multi-Device Context & Fused Timeline -->
+          <div class="card col">
+            <div class="card-head" style="margin-bottom: 2px;">
+              <div>
+                <div class="card-title">全域实时态势 & 跨设备时间轴</div>
+                <div class="card-sub">融合 Mac 在场/空闲/锁屏、路由器地点、手环体征与跨设备活动轨迹</div>
+              </div>
+              <div class="row">
+                <span class="chip" id="ctx-presence-chip">检测中...</span>
+                <span class="chip" id="ctx-fda-chip" title="授予宿主机完全磁盘访问权限后自动读取">Screen Time/专注模式：待授权</span>
+                <button class="btn btn-sm" onclick="labelCurrentPlace()">标记当前地点</button>
+              </div>
+            </div>
+            <div class="row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+              <div class="row" style="gap: 8px; flex-wrap: wrap;">
+                <span class="chip" id="ctx-location-label">地点: 未标记</span>
+                <span class="chip" id="ctx-mac-state">Mac: 检测中</span>
+              </div>
+              <div class="row" id="ctx-devices-strip" style="gap: 6px; flex-wrap: wrap;"></div>
+            </div>
+            <div class="row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 4px;">
+              <div class="card-sub" id="ctx-timeline-summary">时间轴汇总加载中...</div>
+              <div class="row" style="gap: 6px; flex-wrap: wrap;">
+                <div class="seg-group" id="ctx-timeline-device-seg"></div>
+                <input type="date" id="ctx-timeline-date" class="input" style="padding: 4px 8px; font-size: 12px; width: auto;" onchange="loadDailyTimeline()" />
+                <button class="btn btn-sm" onclick="loadDailyTimeline()">刷新时间轴</button>
+              </div>
+            </div>
+            <div class="feed" id="ctx-timeline-list" style="max-height: 220px; overflow-y: auto;"></div>
+          </div>
+
+          <div class="grid-2">
+            <!-- Mac + Browser Anti-Distraction -->
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div>
+                  <div class="card-title">Mac & 浏览器实时防摸鱼</div>
+                  <div class="card-sub">精细区分工作网页与娱乐站点</div>
+                </div>
+                <span class="chip" id="act-streak-chip">摸鱼连续 0s</span>
+              </div>
+              <div class="row-card" style="justify-content: space-between;">
+                <div style="min-width: 0; flex: 1;">
+                  <div class="row" style="gap: 8px;">
+                    <strong id="act-cur-app" style="font-size: 14.5px;">检测中...</strong>
+                    <span id="act-cur-cat" class="chip">neutral</span>
+                  </div>
+                  <div class="card-sub" id="act-cur-tab" style="margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">--</div>
+                </div>
+                <div style="text-align: right;">
+                  <div style="font-size: 22px; font-weight: 800; color: var(--ok); font-variant-numeric: tabular-nums;" id="act-focus-ratio">100%</div>
+                  <div class="card-sub">今日专注率</div>
+                </div>
+              </div>
+              <div>
+                <div class="row" style="justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 6px;">
+                  <span>专注 <strong id="act-focus-min" style="color: var(--ok);">0</strong>m</span>
+                  <span>摸鱼 <strong id="act-dist-min" style="color: var(--err);">0</strong>m</span>
+                  <span>中性 <strong id="act-neu-min" style="color: var(--text);">0</strong>m</span>
+                </div>
+                <div style="height: 9px; border-radius: 99px; background: rgba(255,255,255,0.06); overflow: hidden; display: flex;">
+                  <div id="act-bar-focus" style="width: 0%; background: var(--ok); transition: width .3s;"></div>
+                  <div id="act-bar-dist" style="width: 0%; background: var(--err); transition: width .3s;"></div>
+                  <div id="act-bar-neutral" style="width: 0%; background: var(--blue); opacity: .55; transition: width .3s;"></div>
+                </div>
+              </div>
+              <div class="feed" id="act-top-apps" style="max-height: 185px; overflow-y: auto;"></div>
+            </div>
+
+            <!-- Telemetry Sparkline -->
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div>
+                  <div class="card-title">手环体征历史趋势</div>
+                  <div class="card-sub">电量 / 步数 / 心率 / 血氧 / 压力采集记录</div>
+                </div>
+                <div class="row" style="flex-wrap: wrap;">
+                  <div class="seg-group" id="chart-metric-seg">
+                    <button type="button" class="seg-btn active" data-m="battery_percent" onclick="setChartMetric('battery_percent')">电量</button>
+                    <button type="button" class="seg-btn" data-m="steps" onclick="setChartMetric('steps')">步数</button>
+                    <button type="button" class="seg-btn" data-m="heart_rate_bpm" onclick="setChartMetric('heart_rate_bpm')">心率</button>
+                    <button type="button" class="seg-btn" data-m="spo2" onclick="setChartMetric('spo2')">血氧</button>
+                    <button type="button" class="seg-btn" data-m="stress" onclick="setChartMetric('stress')">压力</button>
+                  </div>
+                  <button class="btn btn-sm" onclick="collectSnapshotNow(this)">采集一次</button>
+                  <button class="btn btn-primary btn-sm" onclick="syncHealthFilesNow(this)">同步体征文件</button>
+                </div>
+              </div>
+              <div class="spark-wrap" id="spark-box"></div>
+              <div class="row" id="snapshots-strip" style="overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px;"></div>
+            </div>
+          </div>
+
+          <!-- SpO2 / Stress / Sleep Biometrics Card -->
+          <div class="card col" id="health-biometrics-card">
+            <div class="card-head" style="margin-bottom: 4px;">
+              <div>
+                <div class="card-title">血氧 · 压力 · 睡眠监测</div>
+                <div class="card-sub" id="bio-sync-sub">来自手环历史体征文件（支持血氧、压力、深睡/浅睡/REM/呼吸率）</div>
+              </div>
+              <button class="btn btn-sm" onclick="syncHealthFilesNow(this)">同步手环历史体征</button>
+            </div>
+            <div class="grid-3" style="gap: 12px;">
+              <div class="stat-mini" style="padding: 12px 14px;">
+                <div class="lbl">最近血氧 (SpO₂)</div>
+                <div class="val" id="bio-spo2-val" style="font-size: 24px; color: #22d3ee;">--%</div>
+                <div class="card-sub" id="bio-spo2-at" style="margin-top: 4px;">暂无记录</div>
+              </div>
+              <div class="stat-mini" style="padding: 12px 14px;">
+                <div class="lbl">最近压力指数</div>
+                <div class="val" id="bio-stress-val" style="font-size: 24px; color: #a78bfa;">--</div>
+                <div class="card-sub" id="bio-stress-at" style="margin-top: 4px;">暂无记录</div>
+              </div>
+              <div class="stat-mini" style="padding: 12px 14px;">
+                <div class="lbl">最近睡眠 / 呼吸率</div>
+                <div class="val" id="bio-sleep-val" style="font-size: 24px; color: #60a5fa;">--</div>
+                <div class="card-sub" id="bio-sleep-meta" style="margin-top: 4px;">暂无睡眠记录</div>
+              </div>
+            </div>
+            <div id="bio-sleep-detail" class="col" style="gap: 8px; margin-top: 4px;"></div>
+          </div>
+
+          <!-- Study Tasks -->
+          <div class="card col">
+            <div class="card-head" style="margin-bottom: 2px;">
+              <div>
+                <div class="card-title">学习任务清单</div>
+                <div class="card-sub">点击「专注」直接进入监督倒计时，超截止时间自动手环预警</div>
+              </div>
+            </div>
+            <div class="item-list" id="tasks-list"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: UNIFIED SCHEDULE & ALARMS -->
+        <section id="tab-schedule" class="tab-panel hidden col" style="gap: 16px;">
+          <div class="page-head">
+            <div>
+              <h1>日程、闹钟与提醒</h1>
+              <p>手环内置闹钟、系统日历事件（支持 .ics）、与后台循环提醒统一管理</p>
+            </div>
+            <div class="seg-group" id="sched-sub-seg">
+              <button type="button" class="seg-btn active amber" data-sub="alarms" onclick="switchSchedSub('alarms')">手环闹钟</button>
+              <button type="button" class="seg-btn" data-sub="calendar" onclick="switchSchedSub('calendar')">日历与原生日程</button>
+              <button type="button" class="seg-btn" data-sub="routines" onclick="switchSchedSub('routines')">每日循环提醒</button>
+            </div>
+          </div>
+
+          <!-- Sub-panel: Alarms -->
+          <div id="sched-alarms" class="col" style="gap: 14px;">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">手环闹钟 <span class="chip" id="alarm-count-chip">0</span></div>
+                  <div class="card-sub">直接读写小米手环 9 Pro 硬件闹钟</div>
+                </div>
+                <div class="row">
+                  <button class="btn btn-sm" onclick="loadAlarms(this)">刷新</button>
+                  <button class="btn btn-sm" onclick="openModal('modal-alarm-batch')">批量导入</button>
+                  <button class="btn btn-primary btn-sm" onclick="openAlarmModal()">+ 新建闹钟</button>
+                </div>
+              </div>
+              <div class="item-grid" id="alarms-grid"></div>
+            </div>
+          </div>
+
+          <!-- Sub-panel: Calendar & Native Band Reminders -->
+          <div id="sched-calendar" class="hidden grid-2">
+            <div class="card col">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">日历事件 & .ics 导入</div>
+                  <div class="card-sub">同步后直接展示在手环日历 App</div>
+                </div>
+                <div class="row">
+                  <button class="btn btn-sm" onclick="openModal('modal-ics')">导入 .ics</button>
+                  <button class="btn btn-sm" onclick="openCalModal()">+ 新建</button>
+                  <button class="btn btn-primary btn-sm" onclick="syncBandCalendar(this)">同步到手环</button>
+                </div>
+              </div>
+              <div class="item-list" id="calendar-list"></div>
+            </div>
+            <div class="card col">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">手环原生日程 <span class="chip blue">直存手环</span></div>
+                  <div class="card-sub">断连后手环仍独立提醒</div>
+                </div>
+                <div class="row">
+                  <button class="btn btn-sm" onclick="loadBandReminders(this)">刷新</button>
+                  <button class="btn btn-primary btn-sm" onclick="openReminderModal()">+ 新建</button>
+                </div>
+              </div>
+              <div class="item-list" id="band-reminders-list"></div>
+            </div>
+          </div>
+
+          <!-- Sub-panel: Daily Routines -->
+          <div id="sched-routines" class="hidden card col">
+            <div class="card-head">
+              <div>
+                <div class="card-title">每日定时提醒 <span class="chip ok">后台无上限调度</span></div>
+                <div class="card-sub">到点自动推送手环通知与可选马达震动</div>
+              </div>
+              <div class="row">
+                <button class="btn btn-sm" onclick="openModal('modal-routine-batch')">批量导入</button>
+                <button class="btn btn-primary btn-sm" onclick="openRoutineModal()">+ 新建提醒</button>
+              </div>
+            </div>
+            <div class="item-list" id="routines-list"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: SYSTEM & ADVANCED SETTINGS -->
+        <section id="tab-settings" class="tab-panel hidden col" style="gap: 16px;">
+          <div class="page-head">
+            <div>
+              <h1>系统与高级设置</h1>
+              <p>手环端 .rpk 小程序安装联动、硬件开关、阈值调优与日志调试</p>
+            </div>
+            <div class="row">
+              <button class="btn btn-sm" onclick="refreshHealth(this)">检查连接</button>
+              <button class="btn btn-danger btn-sm" onclick="disconnectBand(this)">断开释放手环</button>
+            </div>
+          </div>
+
+          <!-- Vela RPK App Manager -->
+          <div class="card col">
+            <div class="card-head" style="margin-bottom: 4px;">
+              <div>
+                <div class="card-title">手环端 Vela 小程序 (.rpk) 安装与双向联动 <span class="chip warn">336×480 原生终端</span></div>
+                <div class="card-sub" id="rpk-local-info">正在检测本地编译产物...</div>
+              </div>
+              <div class="row">
+                <button class="btn btn-sm" onclick="loadRpks(this)">读取已装</button>
+                <button class="btn btn-sm" onclick="syncRpkStateNow(this)">推送状态到小程序</button>
+                <button class="btn btn-primary btn-sm" id="btn-rpk-install" onclick="installBandRpk(this)">一键安装到手环</button>
+              </div>
+            </div>
+            <div id="rpk-progress-wrap" class="hidden col" style="gap: 6px;">
+              <div class="row" style="justify-content: space-between; font-size: 12px; color: var(--muted);">
+                <span id="rpk-progress-text">正在上传 .rpk 分片...</span>
+                <span id="rpk-progress-pct">0%</span>
+              </div>
+              <div style="height: 8px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden;">
+                <div id="rpk-progress-bar" style="width: 0%; height: 100%; background: linear-gradient(90deg, #f59e0b, #10b981); transition: width .2s;"></div>
+              </div>
+            </div>
+            <div class="feed" id="rpk-apps-list"></div>
+          </div>
+
+          <div class="grid-2">
+            <!-- Hardware & Weather Config -->
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div class="card-title">手环硬件与表盘天气</div>
+                <div class="row">
+                  <span class="chip" id="chip-model">M2401B1</span>
+                  <span class="chip blue" id="chip-fw">FW --</span>
+                </div>
+              </div>
+              <div class="switch-row">
+                <div><div class="switch-label">来消息自动亮屏</div><div class="switch-sub">收到通知时自动点亮屏幕</div></div>
+                <label class="switch"><input type="checkbox" id="screen-on-toggle" onchange="toggleScreenOn(this.checked)" /><span class="switch-slider"></span></label>
+              </div>
+              <div class="switch-row">
+                <div><div class="switch-label">离腕 / 充电显示通知</div><div class="switch-sub">放桌上充电也能直接弹窗</div></div>
+                <label class="switch"><input type="checkbox" id="allow-offwrist-toggle" onchange="toggleOffWristNotif(this.checked)" /><span class="switch-slider"></span></label>
+              </div>
+              <div class="row" style="margin-top: 4px;">
+                <div class="field"><span class="field-label">天气城市（中/英文）</span><input id="cfg-w-city" placeholder="Beijing / Shanghai" /></div>
+                <div class="switch-row" style="flex: 1;"><span class="switch-label">断手机自动回填天气</span><label class="switch"><input type="checkbox" id="cfg-w-auto" checked /><span class="switch-slider"></span></label></div>
+              </div>
+              <div class="row" style="justify-content: flex-end;">
+                <button class="btn btn-sm" onclick="autoLocateWeather(this)">IP 自动定位</button>
+                <button class="btn btn-sm" onclick="saveWeatherPrefs(this)">保存城市并同步天气</button>
+              </div>
+            </div>
+
+            <!-- Background Monitor Thresholds -->
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div class="card-title">后台监控与报警阈值</div>
+                <button class="btn btn-primary btn-sm" onclick="saveMonitorConfig(this)">保存监控规则</button>
+              </div>
+              <div class="grid-2" style="gap: 8px;">
+                <div class="switch-row"><span class="switch-label">后台定时采集</span><label class="switch"><input type="checkbox" id="cfg-mon-en" /><span class="switch-slider"></span></label></div>
+                <div class="switch-row"><span class="switch-label">学习监督报警</span><label class="switch"><input type="checkbox" id="cfg-study-en" /><span class="switch-slider"></span></label></div>
+              </div>
+              <div class="row">
+                <div class="field"><span class="field-label">采集间隔(分)</span><input id="cfg-interval" type="number" min="1" max="120" /></div>
+                <div class="field"><span class="field-label">报警冷却(分)</span><input id="cfg-cooldown" type="number" min="1" max="180" /></div>
+                <div class="field"><span class="field-label">低电量阈值(%)</span><input id="cfg-bat-low" type="number" min="5" max="50" /></div>
+              </div>
+              <div class="row">
+                <div class="field"><span class="field-label">心率上限</span><input id="cfg-hr-hi" type="number" min="80" max="220" /></div>
+                <div class="field"><span class="field-label">心率下限</span><input id="cfg-hr-lo" type="number" min="30" max="80" /></div>
+                <div class="field"><span class="field-label">久坐报警(分)</span><input id="cfg-sed-min" type="number" min="0" max="240" /></div>
+              </div>
+              <div class="row">
+                <div class="field"><span class="field-label">监控开始</span><input id="cfg-act-start" type="time" /></div>
+                <div class="field"><span class="field-label">监控结束</span><input id="cfg-act-end" type="time" /></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <!-- Hardware Health Monitor Switches -->
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div>
+                  <div class="card-title">手环体征监测开关</div>
+                  <div class="card-sub">直接读写小米手环 9 Pro 血氧 / 压力 / 心率传感器配置</div>
+                </div>
+                <div class="row">
+                  <button class="btn btn-sm" onclick="loadHealthConfig(this)">读取</button>
+                  <button class="btn btn-primary btn-sm" onclick="saveHealthConfig(this)">写入手环</button>
+                </div>
+              </div>
+              <div class="row">
+                <div class="field">
+                  <span class="field-label">血氧自动监测</span>
+                  <select id="hcfg-spo2-mode">
+                    <option value="0">关闭</option>
+                    <option value="1">仅睡眠监测</option>
+                    <option value="2">全天监测</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <span class="field-label">低血氧预警阈值(%)</span>
+                  <select id="hcfg-spo2-low">
+                    <option value="0">关闭预警</option>
+                    <option value="90">低于 90%</option>
+                    <option value="85">低于 85%</option>
+                    <option value="80">低于 80%</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid-2" style="gap: 8px;">
+                <div class="switch-row"><span class="switch-label">全天压力监测</span><label class="switch"><input type="checkbox" id="hcfg-stress-all" /><span class="switch-slider"></span></label></div>
+                <div class="switch-row"><span class="switch-label">高压力放松提醒</span><label class="switch"><input type="checkbox" id="hcfg-stress-relax" /><span class="switch-slider"></span></label></div>
+              </div>
+              <div class="row">
+                <div class="field">
+                  <span class="field-label">连续心率监测频率</span>
+                  <select id="hcfg-hr-interval">
+                    <option value="-1">关闭连续监测</option>
+                    <option value="0">智能监测</option>
+                    <option value="1">每 1 分钟</option>
+                    <option value="10">每 10 分钟</option>
+                    <option value="30">每 30 分钟</option>
+                  </select>
+                </div>
+                <div class="switch-row" style="flex: 1;"><span class="switch-label">高精度睡眠辅助监测</span><label class="switch"><input type="checkbox" id="hcfg-hr-adv" /><span class="switch-slider"></span></label></div>
+              </div>
+            </div>
+
+            <!-- Sedentary Band Config -->
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div class="card-title">手环硬件久坐提醒</div>
+                <div class="row">
+                  <button class="btn btn-sm" onclick="loadSedentary(this)">读取</button>
+                  <button class="btn btn-primary btn-sm" onclick="saveSedentary(this)">写入手环</button>
+                </div>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label">开启硬件久坐站立提醒</span>
+                <label class="switch"><input type="checkbox" id="sed-on" onchange="renderDayTimeline()" /><span class="switch-slider"></span></label>
+              </div>
+              <div class="row">
+                <div class="field"><span class="field-label">开始</span><input id="sed-start" type="time" value="09:00" onchange="renderDayTimeline()" /></div>
+                <div class="field"><span class="field-label">结束</span><input id="sed-end" type="time" value="18:30" onchange="renderDayTimeline()" /></div>
+                <div class="field"><span class="field-label">拉伸引导</span><select id="sed-stretch"><option value="">默认</option><option value="1">开启</option><option value="2">关闭</option></select></div>
+              </div>
+              <div class="row">
+                <div class="switch-row" style="flex:1;"><span class="switch-label">午休免打扰</span><label class="switch"><input type="checkbox" id="sed-lunch-off" checked onchange="renderDayTimeline()" /><span class="switch-slider"></span></label></div>
+                <div class="field"><span class="field-label">午休起</span><input id="sed-lunch-start" type="time" value="12:00" onchange="renderDayTimeline()" /></div>
+                <div class="field"><span class="field-label">午休止</span><input id="sed-lunch-end" type="time" value="14:00" onchange="renderDayTimeline()" /></div>
+              </div>
+              <div class="day-bar-wrap">
+                <div class="day-bar"><div id="day-bar-active" class="day-bar-active"></div><div id="day-bar-lunch" class="day-bar-lunch"></div></div>
+                <div class="day-ticks"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+              </div>
+            </div>
+
+            <!-- Music HUD Debug & Reverse Events -->
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div>
+                  <div class="card-title">音乐屏 HUD 调试 & 反向事件流</div>
+                  <div class="card-sub">在手环「音乐」界面可按播放(打卡)/下一曲(+5m)/上一曲(看状态)</div>
+                </div>
+                <button class="btn btn-sm" onclick="loadBandEvents(this)">刷新</button>
+              </div>
+              <div class="row">
+                <div class="field"><span class="field-label">Track 标题</span><input id="hud-track" value="深度专注中" /></div>
+                <div class="field"><span class="field-label">Artist 副标题</span><input id="hud-artist" value="点播放打卡 · 下一曲+5m" /></div>
+              </div>
+              <div class="row">
+                <select id="hud-state" style="width: 115px; flex: 0 0 auto;"><option value="1">播放中</option><option value="2">已暂停</option></select>
+                <input id="hud-vol" type="number" min="0" max="100" value="80" style="width: 75px; flex: 0 0 auto;" />
+                <label class="row" style="gap: 5px; font-size: 12px; color: var(--text-2); cursor: pointer;">
+                  <input type="checkbox" id="hud-notify-screen" checked style="width: auto;" /> 同时亮屏提示
+                </label>
+                <button class="btn btn-primary btn-sm" id="btn-push-hud" onclick="pushMusicHud(this)">下发音乐屏</button>
+              </div>
+              <div class="row" style="justify-content: space-between; font-size: 12px; color: var(--muted);">
+                <span>反向交互事件</span>
+                <label class="row" style="gap: 5px; cursor: pointer;"><input type="checkbox" id="show-heartbeat-ev" onchange="renderBandEvents(state.bandEvents)" style="width:auto;" /> 显示心跳</label>
+              </div>
+              <div class="feed" id="band-events-feed" style="max-height: 150px; overflow-y: auto;"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div class="card-title">Agent 执行日志</div>
+                <button class="btn btn-sm" onclick="loadLogs(this)">刷新</button>
+              </div>
+              <div class="feed" id="logs-feed" style="max-height: 240px; overflow-y: auto;"></div>
+            </div>
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div class="card-title">MCP 配置 JSON <span class="chip blue">Stdio</span></div>
+                <button class="btn btn-primary btn-sm" onclick="copyMcp()">复制配置</button>
+              </div>
+              <pre id="mcp-json"></pre>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Distraction Rules Modal -->
+  <div id="modal-distract-rules" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-distract-rules')">
+    <div class="modal">
+      <div class="modal-head"><h3>防摸鱼规则（应用 & 网站级别）</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-distract-rules')">✕</button></div>
+      <div class="grid-2" style="gap: 8px;">
+        <div class="switch-row"><span class="switch-label">开启 Mac 监控</span><label class="switch"><input type="checkbox" id="cfg-mac-en" /><span class="switch-slider"></span></label></div>
+        <div class="switch-row"><span class="switch-label">音乐屏专注 HUD</span><label class="switch"><input type="checkbox" id="cfg-hud-en" /><span class="switch-slider"></span></label></div>
+      </div>
+      <div class="field"><span class="field-label">摸鱼宽限期（秒，超出后触发手环震动警告）</span><input id="cfg-grace-sec" type="number" min="10" max="600" /></div>
+      <div class="field"><span class="field-label">网站黑名单（逗号分隔，识别浏览器 URL/标题）</span><input id="cfg-url-blacklist" /></div>
+      <div class="field"><span class="field-label">网站白名单（逗号分隔）</span><input id="cfg-url-whitelist" /></div>
+      <div class="field"><span class="field-label">桌面应用黑名单</span><input id="cfg-blacklist" /></div>
+      <div class="field"><span class="field-label">桌面应用白名单</span><input id="cfg-whitelist" /></div>
+      <div class="row" style="justify-content: flex-end;">
+        <button class="btn" onclick="closeModal('modal-distract-rules')">取消</button>
+        <button class="btn btn-primary" onclick="saveDistractionRules(this)">保存规则</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alarm Modal -->
+  <div id="modal-alarm" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-alarm')">
+    <div class="modal">
+      <div class="modal-head"><h3 id="alarm-modal-title">新建手环闹钟</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-alarm')">✕</button></div>
+      <div class="row">
+        <div class="field"><span class="field-label">时间</span><input id="alarm-time" type="time" value="07:30" /></div>
+        <div class="field">
+          <span class="field-label">周期</span>
+          <select id="alarm-mode" onchange="toggleWeekdayBox()">
+            <option value="everyday">每天</option><option value="workday">工作日</option><option value="mon_to_fri">周一至周五</option><option value="once">仅一次</option><option value="holiday">节假日</option><option value="custom">自定义星期</option>
+          </select>
+        </div>
+      </div>
+      <div id="alarm-wd-wrap" class="field hidden"><span class="field-label">选择重复星期</span><div class="wd-pills" id="alarm-wd-pills"></div></div>
+      <div class="field"><span class="field-label">闹钟标签</span><input id="alarm-label" placeholder="例如：起床 / 英语早读" /></div>
+      <div class="switch-row"><span class="switch-label">立即启用</span><label class="switch"><input type="checkbox" id="alarm-enabled" checked /><span class="switch-slider"></span></label></div>
+      <div class="row" style="justify-content: flex-end;"><button class="btn" onclick="closeModal('modal-alarm')">取消</button><button class="btn btn-primary" onclick="submitAlarm(this)">保存</button></div>
+    </div>
+  </div>
+
+  <!-- Alarm Batch Modal -->
+  <div id="modal-alarm-batch" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-alarm-batch')">
+    <div class="modal">
+      <div class="modal-head"><h3>批量导入手环闹钟</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-alarm-batch')">✕</button></div>
+      <div class="row">
+        <button class="btn btn-sm" onclick="applyTemplate('workday')">工作日模板</button>
+        <button class="btn btn-sm" onclick="applyTemplate('focus')">专注块模板</button>
+      </div>
+      <textarea id="alarm-batch" placeholder="07:30 起床 | 每天&#10;09:00 晨会 | 工作日"></textarea>
+      <div class="switch-row"><span class="switch-label">导入前清空现有闹钟</span><label class="switch"><input type="checkbox" id="alarm-replace" /><span class="switch-slider"></span></label></div>
+      <div class="row" style="justify-content: flex-end;"><button class="btn" onclick="closeModal('modal-alarm-batch')">取消</button><button class="btn btn-primary" onclick="importAlarms(this)">写入手环</button></div>
+    </div>
+  </div>
+
+  <!-- Native Reminder Modal -->
+  <div id="modal-reminder" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-reminder')">
+    <div class="modal">
+      <div class="modal-head"><h3 id="rem-modal-title">新建手环原生日程</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-reminder')">✕</button></div>
+      <div class="row">
+        <div class="field"><span class="field-label">日期</span><input id="rem-date" type="date" /></div>
+        <div class="field"><span class="field-label">时间</span><input id="rem-time" type="time" value="15:00" /></div>
+      </div>
+      <div class="field"><span class="field-label">重复</span><select id="rem-mode"><option value="once">仅一次</option><option value="everyday">每天</option><option value="weekly">每周</option><option value="monthly">每月</option><option value="yearly">每年</option></select></div>
+      <div class="field"><span class="field-label">日程标题</span><input id="rem-title" placeholder="例如：高数刷题" /></div>
+      <div class="row" style="justify-content: flex-end;"><button class="btn" onclick="closeModal('modal-reminder')">取消</button><button class="btn btn-primary" onclick="submitBandReminder(this)">写入手环</button></div>
+    </div>
+  </div>
+
+  <!-- Calendar Modal -->
+  <div id="modal-calendar" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-calendar')">
+    <div class="modal">
+      <div class="modal-head"><h3 id="cal-modal-title">新建日历事件</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-calendar')">✕</button></div>
+      <div class="row"><div class="field"><span class="field-label">标题</span><input id="cal-title" /></div><div class="field"><span class="field-label">地点</span><input id="cal-loc" /></div></div>
+      <div class="row"><div class="field"><span class="field-label">开始</span><input id="cal-start" type="datetime-local" /></div><div class="field"><span class="field-label">结束</span><input id="cal-end" type="datetime-local" /></div></div>
+      <div class="row">
+        <div class="field"><span class="field-label">提前提醒(分)</span><input id="cal-notify" type="number" min="0" value="10" /></div>
+        <div class="switch-row" style="flex:1;"><span class="switch-label">全天</span><label class="switch"><input type="checkbox" id="cal-allday" /><span class="switch-slider"></span></label></div>
+        <div class="switch-row" style="flex:1;"><span class="switch-label">参与同步</span><label class="switch"><input type="checkbox" id="cal-enabled" checked /><span class="switch-slider"></span></label></div>
+      </div>
+      <div class="field"><span class="field-label">备注</span><input id="cal-desc" /></div>
+      <div class="row" style="justify-content: flex-end;"><button class="btn" onclick="closeModal('modal-calendar')">取消</button><button class="btn btn-primary" onclick="submitCalendarEvent(this)">保存</button></div>
+    </div>
+  </div>
+
+  <!-- ICS Import Modal -->
+  <div id="modal-ics" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-ics')">
+    <div class="modal">
+      <div class="modal-head"><h3>导入 Apple / 标准 .ics 日历</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-ics')">✕</button></div>
+      <div class="field"><span class="field-label">选择 .ics 文件</span><input id="ics-file" type="file" accept=".ics,text/calendar" onchange="readIcsFile(event)" /></div>
+      <div class="field"><span class="field-label">或粘贴 VEVENT 文本</span><textarea id="ics-content" placeholder="BEGIN:VCALENDAR&#10;BEGIN:VEVENT&#10;SUMMARY:算法组会&#10;DTSTART:20261217T160000&#10;DTEND:20261217T170000&#10;END:VEVENT&#10;END:VCALENDAR"></textarea></div>
+      <div class="switch-row"><span class="switch-label">导入后立即同步到手环</span><label class="switch"><input type="checkbox" id="ics-sync-band" checked /><span class="switch-slider"></span></label></div>
+      <div class="row" style="justify-content: flex-end;"><button class="btn" onclick="closeModal('modal-ics')">取消</button><button class="btn btn-primary" onclick="submitIcsImport(this)">解析并导入</button></div>
+    </div>
+  </div>
+
+  <!-- Routine Modal -->
+  <div id="modal-routine" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-routine')">
+    <div class="modal">
+      <div class="modal-head"><h3 id="rt-modal-title">新建每日定时提醒</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-routine')">✕</button></div>
+      <div class="row">
+        <div class="field"><span class="field-label">时间</span><input id="rt-time" type="time" value="10:30" /></div>
+        <div class="field"><span class="field-label">周期</span><select id="rt-mode"><option value="everyday">每天</option><option value="workday">工作日</option><option value="mon_to_fri">周一至周五</option><option value="weekend">周末</option><option value="once">仅一次</option></select></div>
+      </div>
+      <div class="field"><span class="field-label">标题</span><input id="rt-title" placeholder="例如：喝水护眼" /></div>
+      <div class="field"><span class="field-label">消息正文</span><input id="rt-msg" placeholder="留空同标题" /></div>
+      <div class="switch-row"><span class="switch-label">伴随马达震动</span><label class="switch"><input type="checkbox" id="rt-vib" checked /><span class="switch-slider"></span></label></div>
+      <div class="row" style="justify-content: flex-end;"><button class="btn" onclick="closeModal('modal-routine')">取消</button><button class="btn btn-primary" onclick="submitRoutine(this)">保存</button></div>
+    </div>
+  </div>
+
+  <!-- Routine Batch Modal -->
+  <div id="modal-routine-batch" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-routine-batch')">
+    <div class="modal">
+      <div class="modal-head"><h3>批量导入每日定时提醒</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-routine-batch')">✕</button></div>
+      <textarea id="routine-batch" placeholder="10:30 喝水护眼 | 每天&#10;15:30 站立拉伸 | 工作日"></textarea>
+      <div class="switch-row"><span class="switch-label">覆盖现有提醒</span><label class="switch"><input type="checkbox" id="routine-replace" /><span class="switch-slider"></span></label></div>
+      <div class="row" style="justify-content: flex-end;"><button class="btn" onclick="closeModal('modal-routine-batch')">取消</button><button class="btn btn-primary" onclick="importRoutines(this)">导入</button></div>
+    </div>
+  </div>
+
+  <!-- Study Task Modal -->
+  <div id="modal-task" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-task')">
+    <div class="modal">
+      <div class="modal-head"><h3 id="task-modal-title">新建学习任务</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-task')">✕</button></div>
+      <div class="row"><div class="field"><span class="field-label">任务名称</span><input id="task-title" /></div><div class="field"><span class="field-label">科目</span><input id="task-subject" value="通用学习" /></div></div>
+      <div class="row"><div class="field"><span class="field-label">预计时长(分)</span><input id="task-mins" type="number" min="5" value="45" /></div><div class="field"><span class="field-label">截止时间(逾期报警)</span><input id="task-deadline" type="datetime-local" /></div></div>
+      <div class="field"><span class="field-label">严格度</span><select id="task-strictness"><option value="gentle">温和</option><option value="normal" selected>标准</option><option value="strict">严格</option></select></div>
+      <div class="row" style="justify-content: flex-end;"><button class="btn" onclick="closeModal('modal-task')">取消</button><button class="btn btn-primary" onclick="submitStudyTask(this)">保存</button></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const TEMPLATES = {
+      workday: "07:30 起床 | 工作日\n09:00 晨会准备 | 工作日\n12:00 午休 | 工作日\n14:00 下午专注 | 工作日\n23:15 准备睡觉 | 每天",
+      focus: "09:00 深度工作 1 | 工作日\n10:30 休息喝水 | 工作日\n14:00 深度工作 2 | 工作日\n16:00 站立拉伸 | 工作日"
+    };
+    const MODE_TEXT = {
+      once: "仅一次", everyday: "每天", workday: "工作日", holiday: "节假日",
+      mon_to_fri: "周一至周五", weekend: "周末", weekly: "每周", monthly: "每月", yearly: "每年", custom: "自定义"
+    };
+    const STRICT_TEXT = { gentle: "温和", normal: "标准", strict: "严格" };
+    const TASK_STATUS_TEXT = { pending: "待完成", active: "专注中", overdue: "已逾期", completed: "已完成" };
+    const CAT_TEXT = { focus: "专注学习", distraction: "摸鱼娱乐", neutral: "中性工具" };
+    const CAT_CHIP = { focus: "ok", distraction: "err", neutral: "" };
+    const EV_LABELS = {
+      media_key: "音乐按键", music_get: "同步音乐屏", notif_open_on_phone: "通知确认",
+      notif_dismiss: "划掉通知", find_phone: "反向寻电脑", weather_request: "请求天气",
+      device_state: "手环心跳", camera_shutter: "相机快门",
+      rpk_message: "小程序交互", rpk_installed: "小程序安装完成"
+    };
+
+    const state = {
+      alarms: new Map(), reminders: new Map(), calendar: new Map(), routines: new Map(), tasks: new Map(),
+      rpkApps: [],
+      snapshots: [], healthMetrics: null, chartMetric: "battery_percent", focusPresetMin: 25, activeFocus: null,
+      editingAlarmId: null, editingReminderId: null, editingCalendarId: null, editingRoutineId: null, editingTaskId: null,
+      bandEvents: [], sse: null, sseOpen: false, bridgeOk: false,
+      timelineData: null, timelineDeviceFilter: "all",
+    };
+
+    function showToast(msg, type = "ok") {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = "toast " + type;
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add("hidden"), 4000);
+    }
+
+    async function withBtn(btn, loadingText, fn) {
+      const orig = btn ? btn.textContent : "";
+      if (btn) { btn.disabled = true; if (loadingText) btn.textContent = loadingText; }
+      try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.textContent = orig; } }
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...opts });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function toDatetimeLocalVal(s) { return s ? s.trim().replace(" ", "T").slice(0, 16) : ""; }
+    function todayDateStr() {
+      const d = new Date(), p = n => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    }
+
+    /* Navigation & Modals */
+    function switchTab(tabId) {
+      document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("hidden", p.id !== `tab-${tabId}`));
+      if (tabId === "insights") {
+        loadUnifiedContext();
+        loadDailyTimeline();
+      }
+    }
+    document.querySelectorAll(".nav-item").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+
+    function switchSchedSub(sub) {
+      document.querySelectorAll("#sched-sub-seg .seg-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.sub === sub);
+        b.classList.toggle("amber", b.dataset.sub === sub);
+      });
+      ["alarms", "calendar", "routines"].forEach(k => document.getElementById(`sched-${k}`).classList.toggle("hidden", k !== sub));
+    }
+
+    function openModal(id) { document.getElementById(id).classList.remove("hidden"); }
+    function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+    function backdropClose(ev, id) { if (ev.target.id === id) closeModal(id); }
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        const inp = document.getElementById("cmd-input");
+        inp.focus(); inp.select();
+      }
+    });
+
+    /* Natural Language Command & Scenes */
+    async function runNlCommand() {
+      const inp = document.getElementById("cmd-input");
+      const text = inp.value.trim();
+      if (!text) return;
+      const btn = document.getElementById("cmd-send-btn");
+      await withBtn(btn, "执行中...", async () => {
+        try {
+          const d = await api("/api/agent/command", { method: "POST", body: JSON.stringify({ text }) });
+          document.getElementById("cmd-reply-text").textContent = d.reply || "已执行";
+          document.getElementById("cmd-reply-bar").classList.remove("hidden");
+          inp.value = "";
+          showToast(d.reply || "指令执行成功", "ok");
+          refreshAllLight();
+        } catch (e) {
+          showToast("执行失败: " + e.message, "err");
+        }
+      });
+    }
+
+    function markSceneButtons(scene) {
+      document.querySelectorAll("#scene-pills .scene-btn").forEach(b => b.classList.toggle("active", b.dataset.scene === scene));
+    }
+
+    async function applyScene(scene, btn) {
+      await withBtn(btn, null, async () => {
+        try {
+          const d = await api("/api/scenes/apply", { method: "POST", body: JSON.stringify({ scene }) });
+          markSceneButtons(scene);
+          const names = { deep_focus: "深度冲刺", daily: "日常办公", rest: "午休勿扰" };
+          showToast(`已切换至「${names[scene] || scene}」${(d.actions || []).length ? "：" + d.actions.join("，") : ""}`, "ok");
+          refreshAllLight();
+          loadMonitorConfig();
+          syncAllBand(true);
+        } catch (e) {
+          showToast("切换场景失败: " + e.message, "err");
+        }
+      });
+    }
+
+    /* Live Connection Indicator */
+    function updateLiveDot() {
+      const dot = document.getElementById("sb-live-dot");
+      const txt = document.getElementById("sb-live-text");
+      if (state.bridgeOk && state.sseOpen) { dot.className = "dot ok"; txt.textContent = "桥接与实时流在线"; }
+      else if (state.bridgeOk) { dot.className = "dot warn"; txt.textContent = "桥接在线 · SSE重连"; }
+      else { dot.className = "dot err"; txt.textContent = "桥接离线"; }
+    }
+
+    async function refreshHealth(btn = null) {
+      await withBtn(btn, null, async () => {
+        try {
+          const d = await api("/api/health");
+          state.bridgeOk = !!d.bridge_ok;
+          updateLiveDot();
+          document.getElementById("sb-band-dot").className = "dot " + (d.band_connected ? "ok" : "");
+          document.getElementById("sb-band-text").textContent = d.band_connected ? "手环常连在线" : "手环未连接";
+          document.getElementById("sb-time").textContent = (d.local_time || "").slice(11) || "--:--:--";
+          const sp = document.getElementById("nav-pill-study");
+          sp.textContent = d.active_focus ? "专注中" : String(d.study_pending_count ?? 0);
+          sp.classList.toggle("live", !!d.active_focus);
+          document.getElementById("nav-pill-sched").textContent = String((d.calendar_count ?? 0) + (d.routine_count ?? 0) + state.alarms.size);
+          if (btn) showToast("连接状态已刷新", "ok");
+        } catch (e) {
+          if (btn) showToast("状态检查失败: " + e.message, "err");
+        }
+      });
+    }
+
+    /* Band Telemetry & Weather */
+    function applyBatteryUI(bat) {
+      if (!bat) return;
+      const pct = Math.max(0, Math.min(100, Number(bat.level_percent ?? 0)));
+      const has = bat.level_percent != null;
+      document.getElementById("m-bat").textContent = has ? `${pct}%` : "--%";
+      document.getElementById("m-chg").textContent = bat.charging ? "⚡ 充电中" : "手环";
+      const circ = 2 * Math.PI * 38;
+      document.getElementById("bat-ring-arc").style.strokeDashoffset = String(circ * (1 - (has ? pct : 0) / 100));
+      document.getElementById("sb-bat-val").textContent = has ? `${pct}%` : "--%";
+      document.getElementById("sb-bat-fill").style.width = `${has ? pct : 0}%`;
+      document.getElementById("sb-chg-tag").classList.toggle("hidden", !bat.charging);
+    }
+
+    function applyStatsUI(s) {
+      if (!s) return;
+      document.getElementById("m-steps").textContent = s.steps ?? "--";
+      document.getElementById("m-hr").textContent = s.heart_rate_bpm ? `${s.heart_rate_bpm}` : "--";
+    }
+
+    function applyWeatherUI(w) {
+      if (!w || !w.current) return;
+      document.getElementById("w-city").textContent = w.city || "Beijing";
+      document.getElementById("w-temp").textContent = `${w.current.temp_c ?? "--"}°C`;
+      document.getElementById("w-cond").textContent = w.current.condition_text || "多云";
+      document.getElementById("w-meta").textContent = `湿度 ${w.current.humidity ?? "--"}% · 更新 ${(w.fetched_at || "").slice(11, 16)}`;
+    }
+
+    async function loadWeather() {
+      try {
+        const d = await api("/api/band/weather");
+        if (d.city) document.getElementById("w-city").textContent = d.city;
+        if (d.weather) applyWeatherUI(d.weather);
+      } catch (_) {}
+    }
+
+    async function syncWeatherNow(btn = null) {
+      await withBtn(btn, "同步中...", async () => {
+        try {
+          const city = (document.getElementById("cfg-w-city").value || "").trim() || undefined;
+          const d = await api("/api/band/weather/sync", { method: "POST", body: JSON.stringify(city ? { city } : {}) });
+          if (d.weather) applyWeatherUI(d.weather);
+          showToast(`表盘天气已更新：${d.weather?.city} ${d.weather?.current?.temp_c}°C`, "ok");
+          loadLogs();
+        } catch (e) {
+          showToast("天气同步失败: " + e.message, "err");
+        }
+      });
+    }
+
+    async function autoLocateWeather(btn = null) {
+      await withBtn(btn, "定位中...", async () => {
+        try {
+          const d = await api("/api/band/weather/auto-locate", { method: "POST" });
+          if (d.weather) applyWeatherUI(d.weather);
+          if (d.location?.city) document.getElementById("cfg-w-city").value = d.location.city;
+          showToast(`已自动定位到 ${d.location?.city || "--"} 并同步表盘天气`, "ok");
+          loadLogs();
+        } catch (e) {
+          showToast("自动定位失败: " + e.message, "err");
+        }
+      });
+    }
+
+    async function loadRpks(btn = null) {
+      await withBtn(btn, "读取中...", async () => {
+        try {
+          const d = await api("/api/band/rpks");
+          const loc = d.local_rpk;
+          document.getElementById("rpk-local-info").textContent = loc
+            ? `已编译本地包：${loc.name} (${loc.id} · v${loc.version_name} · ${(loc.size / 1024).toFixed(1)} KB)`
+            : "未检测到本地 .rpk 包，请在 band_rpk/ 运行 build_rpk.sh";
+          state.rpkApps = d.apps || [];
+          document.getElementById("rpk-apps-list").innerHTML = state.rpkApps.map((a, idx) => `
+            <div class="feed-item">
+              <div class="feed-left">
+                <span class="chip ${a.id === "com.personevoke.band" ? "ok" : "blue"}">${a.id === "com.personevoke.band" ? "Person Evoke" : "已安装"}</span>
+                <strong>${escapeHtml(a.name)}</strong>
+                <span class="feed-detail">${escapeHtml(a.id)}</span>
+              </div>
+              <button class="btn btn-danger btn-sm" onclick="deleteBandRpk(${idx}, this)">卸载</button>
+            </div>`).join("") || `<div class="empty-state" style="padding:12px;">${d.band_error ? "手环读取失败: " + escapeHtml(d.band_error) : "手环暂未安装第三方 .rpk 小程序"}</div>`;
+          if (btn) showToast(`已读取 ${state.rpkApps.length} 个手环小程序`, "ok");
+        } catch (e) {
+          if (btn) showToast("读取失败: " + e.message, "err");
+        }
+      });
+    }
+
+    async function installBandRpk(btn) {
+      const wrap = document.getElementById("rpk-progress-wrap");
+      const bar = document.getElementById("rpk-progress-bar");
+      const pct = document.getElementById("rpk-progress-pct");
+      const txt = document.getElementById("rpk-progress-text");
+      wrap.classList.remove("hidden"); bar.style.width = "5%"; pct.textContent = "5%"; txt.textContent = "正在请求手环接收 .rpk...";
+      await withBtn(btn, "安装推送中...", async () => {
+        try {
+          const d = await api("/api/band/rpk/install", { method: "POST", body: JSON.stringify({}) });
+          bar.style.width = "100%"; pct.textContent = "100%"; txt.textContent = "手环安装完成！";
+          showToast(`小程序 ${d.meta?.id || ""} 安装成功（${d.total_parts} 片）`, "ok");
+          loadRpks(); loadLogs();
+        } catch (e) {
+          txt.textContent = "安装失败: " + e.message;
+          showToast("安装失败: " + e.message, "err");
+        }
+      });
+    }
+
+    async function deleteBandRpk(idx, btn) {
+      const app = state.rpkApps[idx];
+      if (!app) return;
+      await withBtn(btn, "卸载中...", async () => {
+        try {
+          await api(`/api/band/rpk/${encodeURIComponent(app.id)}`, { method: "DELETE" });
+          showToast(`已卸载 ${app.name}`, "ok");
+          loadRpks(); loadLogs();
+        } catch (e) {
+          showToast("卸载失败: " + e.message, "err");
+        }
+      });
+    }
+
+    async function syncRpkStateNow(btn) {
+      await withBtn(btn, "推送中...", async () => {
+        try {
+          const d = await api("/api/band/rpk/send", { method: "POST", body: JSON.stringify({ sync_state: true }) });
+          showToast(`已同步状态到手环小程序 (${d.bytes_sent}B)`, "ok");
+          loadLogs();
+        } catch (e) {
+          showToast("推送失败: " + e.message, "err");
+        }
+      });
+    }
+
+    function applySyncData(d) {
+      if (!d) return;
+      if (d.battery) applyBatteryUI(d.battery);
+      if (d.info) {
+        document.getElementById("chip-model").textContent = d.info.model || "M2401B1";
+        document.getElementById("chip-fw").textContent = "FW " + (d.info.firmware || "--");
+      }
+      if (d.stats) applyStatsUI(d.stats);
+      if (d.screen_on_notifications) document.getElementById("screen-on-toggle").checked = !!d.screen_on_notifications.enabled;
+      if (d.misc_notification_settings) document.getElementById("allow-offwrist-toggle").checked = !d.misc_notification_settings.only_when_worn;
+      if (d.dnd) document.getElementById("dnd-toggle").checked = !!d.dnd.enabled;
+      if (d.alarms) renderAlarms(d.alarms);
+      if (d.reminders) renderBandReminders(d.reminders);
+      if (d.sedentary) applySedentaryToForm(d.sedentary);
+      if (d.health_config) applyHealthConfigToForm(d.health_config);
+      const chip = document.getElementById("sync-elapsed-chip");
+      if (chip && d.elapsed_ms != null) { chip.textContent = `${d.elapsed_ms}ms`; chip.classList.remove("hidden"); }
+    }
+
+    async function loadCachedState() {
+      try { const d = await api("/api/band/cached-state"); if (d.cached && d.state) applySyncData(d.state); } catch (_) {}
+    }
+
+    async function syncAllBand(silent = false) {
+      const btn = document.getElementById("btn-sync-all");
+      await withBtn(btn, silent ? null : "同步中...", async () => {
+        try {
+          const d = await api("/api/band/sync-all?wait=18.0");
+          applySyncData(d);
+          loadSnapshots(); loadHealthMetrics(); loadAgentBriefing(); refreshHealth();
+          if (!silent) showToast(`同步完成 (${d.elapsed_ms ?? "--"}ms)`, "ok");
+        } catch (e) {
+          if (!silent) showToast("同步失败: " + e.message, "err");
+        }
+      });
+    }
+
+    /* Hardware Toggles & Quick Push */
+    async function triggerVibrate(btn) {
+      await withBtn(btn, "...", async () => {
+        try { await api("/api/band/vibrate", { method: "POST", body: JSON.stringify({ duration_sec: 1.8 }) }); showToast("手环已震动提示", "ok"); }
+        catch (e) { showToast("震动失败: " + e.message, "err"); }
+      });
+    }
+
+    async function disconnectBand(btn) {
+      await withBtn(btn, "断开中...", async () => {
+        try { await api("/api/band/disconnect", { method: "POST" }); showToast("已释放手环连接", "ok"); refreshHealth(); }
+        catch (e) { showToast("释放失败: " + e.message, "err"); }
+      });
+    }
+
+    async function toggleDnd(enabled) {
+      try {
+        await api("/api/band/dnd", { method: "PUT", body: JSON.stringify({ enabled }) });
+        showToast(enabled ? "已开启手环勿扰" : "已关闭手环勿扰", "ok");
+      } catch (e) {
+        document.getElementById("dnd-toggle").checked = !enabled;
+        showToast("设置勿扰失败: " + e.message, "err");
+      }
+    }
+
+    async function toggleScreenOn(enabled) {
+      try { await api("/api/band/screen-on", { method: "PUT", body: JSON.stringify({ enabled }) }); showToast("亮屏设置已更新", "ok"); }
+      catch (e) { showToast("设置失败: " + e.message, "err"); }
+    }
+
+    async function toggleOffWristNotif(allowOffWrist) {
+      try {
+        await api("/api/band/notif-settings", {
+          method: "PUT",
+          body: JSON.stringify({ wake_screen: document.getElementById("screen-on-toggle").checked, only_when_worn: !allowOffWrist, only_when_phone_locked: false })
+        });
+        showToast(allowOffWrist ? "已允许离腕显示通知" : "已恢复佩戴时显示通知", "ok");
+      } catch (e) { showToast("设置失败: " + e.message, "err"); }
+    }
+
+    async function sendQuickNotify(btn) {
+      const inp = document.getElementById("quick-msg");
+      const msg = inp.value.trim();
+      if (!msg) return showToast("请输入要推送的提醒内容", "err");
+      const level = document.getElementById("quick-lvl").value;
+      await withBtn(btn, "发送中...", async () => {
+        try {
+          await api("/api/band/notify", { method: "POST", body: JSON.stringify({ title: "Person Evoke", message: msg, level }) });
+          inp.value = "";
+          showToast("消息已推送到手环屏幕", "ok");
+        } catch (e) { showToast("推送失败: " + e.message, "err"); }
+      });
+    }
+
+    async function pushMusicHud(btn) {
+      await withBtn(btn, "下发中...", async () => {
+        try {
+          const body = {
+            state: Number(document.getElementById("hud-state").value),
+            track: document.getElementById("hud-track").value.trim() || "深度专注中",
+            artist: document.getElementById("hud-artist").value.trim() || "Person Evoke",
+            volume: Number(document.getElementById("hud-vol").value || 80),
+            notify_screen: document.getElementById("hud-notify-screen").checked,
+          };
+          const res = await api("/api/band/music-hud", { method: "POST", body: JSON.stringify(body) });
+          showToast(body.notify_screen ? "已更新手环音乐屏，并亮屏提示查看" : "已下发手环音乐屏（打开手环「音乐」即可查看与控键）", "ok");
+          loadLogs();
+        } catch (e) { showToast("下发音乐 HUD 失败: " + e.message, "err"); }
+      });
+    }
+
+    /* Briefing & Band Events */
+    async function loadAgentBriefing(btn = null) {
+      await withBtn(btn, "生成中...", async () => {
+        try {
+          const d = await api("/api/agent/briefing");
+          document.getElementById("briefing-time").textContent = "更新于 " + ((d.generated_at || "").slice(11, 19) || "--:--:--");
+          document.getElementById("briefing-summary").textContent = d.summary_line || "暂无状态简报";
+          document.getElementById("briefing-rec").textContent = "建议：" + (d.recommendation || "保持节奏");
+          const pills = [
+            `电量 ${d.battery_percent ?? "--"}%${d.charging ? "⚡" : ""}`,
+            `步数 ${d.steps ?? "--"}`,
+            `专注率 ${d.focus_ratio_percent ?? "--"}%`,
+            `待办 ${d.pending_tasks_count ?? 0}${d.overdue_tasks_count ? ` (逾期${d.overdue_tasks_count})` : ""}`,
+          ];
+          if (d.current_mac_app && d.current_mac_app.display_label) pills.push(`Mac: ${d.current_mac_app.display_label}`);
+          if (d.next_event && d.next_event.title) pills.push(`下个日程: ${d.next_event.title}`);
+          document.getElementById("briefing-pills").innerHTML = pills.map(p => `<span class="chip">${escapeHtml(p)}</span>`).join("");
+          if (d.active_scene) markSceneButtons(d.active_scene);
+          if (btn) showToast("AI 状态简报已更新", "ok");
+        } catch (e) {
+          if (btn) showToast("刷新简报失败: " + e.message, "err");
+        }
+      });
+    }
+
+    async function pushAgentBriefing(btn) {
+      await withBtn(btn, "推送中...", async () => {
+        try {
+          const d = await api("/api/agent/briefing/push", { method: "POST" });
+          if (d.briefing) {
+            document.getElementById("briefing-summary").textContent = d.briefing.summary_line || "";
+            document.getElementById("briefing-rec").textContent = "建议：" + (d.briefing.recommendation || "");
+          }
+          showToast("今日状态简报已震动推送至手环！", "ok");
+          loadLogs();
+        } catch (e) { showToast("推送简报失败: " + e.message, "err"); }
+      });
+    }
+
+    function renderBandEvents(events) {
+      const el = document.getElementById("band-events-feed");
+      const showHb = document.getElementById("show-heartbeat-ev")?.checked;
+      const list = (events || []).filter(ev => showHb || ev.type !== "device_state");
+      el.innerHTML = list.slice(0, 20).map(ev => {
+        const label = EV_LABELS[ev.type] || ev.type;
+        let detail = "";
+        if (ev.key) detail = `按键: ${ev.key}`;
+        else if (ev.type === "find_phone") detail = ev.active ? "已响铃提醒 Mac" : "停止响铃";
+        else if (ev.type === "weather_request") detail = "手环请求最新天气";
+        else if (ev.type === "notif_open_on_phone") detail = `确认通知 #${ev.id ?? ""}`;
+        else if (ev.type === "notif_dismiss") detail = "划掉手环通知";
+        else detail = ev.type;
+        return `
+          <div class="feed-item">
+            <div class="feed-left"><span class="dot ok"></span><span class="chip blue">${escapeHtml(label)}</span><span class="feed-detail">${escapeHtml(detail)}</span></div>
+            <span class="feed-time">${escapeHtml((ev.at || "").slice(11, 19))}</span>
+          </div>`;
+      }).join("") || `<div class="empty-state" style="padding:14px;">等待手环按键或寻手机事件...</div>`;
+    }
+
+    async function loadBandEvents(btn = null) {
+      await withBtn(btn, null, async () => {
+        try {
+          const d = await api("/api/band/events");
+          state.bandEvents = d.events || [];
+          renderBandEvents(state.bandEvents);
+          if (btn) showToast("事件流已刷新", "ok");
+        } catch (_) {}
+      });
+    }
+
+    /* Mac + Browser Activity & Focus Supervision */
+    function applyActivityCurrentUI(cur, streakSec) {
+      if (!cur) return;
+      const label = cur.display_label || cur.app_name || "未知应用";
+      const cat = cur.category || "neutral";
+      const catText = CAT_TEXT[cat] || cat;
+      const catClass = "chip " + (CAT_CHIP[cat] || "");
+
+      document.getElementById("home-mac-app").textContent = label;
+      const hCat = document.getElementById("home-mac-cat");
+      hCat.textContent = catText; hCat.className = catClass;
+
+      document.getElementById("act-cur-app").textContent = label;
+      const aCat = document.getElementById("act-cur-cat");
+      aCat.textContent = catText; aCat.className = catClass;
+      document.getElementById("act-cur-tab").textContent = cur.tab_title ? `${cur.tab_title}${cur.tab_url ? ` · ${cur.tab_url}` : ""}` : (cur.bundle_id || "--");
+
+      if (streakSec != null) {
+        const sc = document.getElementById("act-streak-chip");
+        sc.textContent = `摸鱼连续 ${streakSec}s`;
+        sc.className = "chip " + (streakSec > 0 ? "warn" : "");
+      }
+    }
+
+    async function loadActivitySummary() {
+      try {
+        const d = await api("/api/activity/summary");
+        applyActivityCurrentUI(d.current_app, d.distraction_streak_sec);
+        const fm = d.focus_minutes || 0, dm = d.distraction_minutes || 0, nm = d.neutral_minutes || 0;
+        const tot = Math.max(0.1, fm + dm + nm);
+        const ratio = d.focus_ratio_percent ?? 100;
+        document.getElementById("m-focus-ratio").textContent = `${ratio}%`;
+        document.getElementById("nav-pill-focus").textContent = `${ratio}%`;
+        document.getElementById("act-focus-ratio").textContent = `${ratio}%`;
+        document.getElementById("act-focus-min").textContent = fm.toFixed(1);
+        document.getElementById("act-dist-min").textContent = dm.toFixed(1);
+        document.getElementById("act-neu-min").textContent = nm.toFixed(1);
+        document.getElementById("act-bar-focus").style.width = `${(fm / tot) * 100}%`;
+        document.getElementById("act-bar-dist").style.width = `${(dm / tot) * 100}%`;
+        document.getElementById("act-bar-neutral").style.width = `${(nm / tot) * 100}%`;
+        document.getElementById("act-top-apps").innerHTML = (d.top_apps || []).map(a => `
+          <div class="feed-item">
+            <div class="feed-left"><span class="chip ${CAT_CHIP[a.category] || ""}">${escapeHtml(CAT_TEXT[a.category] || a.category)}</span><strong>${escapeHtml(a.app_name)}</strong></div>
+            <span class="feed-time">${a.minutes}m</span>
+          </div>`).join("") || `<div class="empty-state" style="padding:14px;">暂无今日应用与网页统计</div>`;
+      } catch (_) {}
+    }
+
+    const SEG_STATE_TEXT = {
+      focus: "专注",
+      distraction: "分心",
+      neutral: "中性",
+      idle_or_away: "空闲/离开",
+      workout: "运动",
+      sleep: "睡眠"
+    };
+    const SEG_STATE_CHIP = {
+      focus: "ok",
+      distraction: "err",
+      neutral: "",
+      idle_or_away: "warn",
+      workout: "ok",
+      sleep: "ok"
+    };
+
+    let _lastCtxSyncMs = 0;
+    async function loadUnifiedContext() {
+      try {
+        const d = await api("/api/context/now");
+        const p = d.presence || {};
+        const pChip = document.getElementById("ctx-presence-chip");
+        pChip.textContent = p.label || "检测中";
+        pChip.className = "chip " + (p.state === "at_desk" ? "ok" : "warn");
+
+        const locEl = document.getElementById("ctx-location-label");
+        const locText = d.location_label ? `地点: ${d.location_label}` : (d.router_mac ? `地点: 未标记 (${d.router_mac.slice(-5)})` : "地点: 未连接路由器");
+        locEl.textContent = locText;
+        locEl.className = "chip " + (d.location_label ? "ok" : "");
+
+        const mac = d.mac || {};
+        const macStateText = mac.screen_locked
+          ? "Mac: 已锁屏"
+          : (mac.status === "idle" ? `Mac: 空闲 ${Math.round(mac.idle_sec || 0)}s` : `Mac: 活跃 (${mac.display_label || mac.app_name || "--"})`);
+        document.getElementById("ctx-mac-state").textContent = macStateText;
+
+        const fda = d.apple_shared_ready || {};
+        const fdaChip = document.getElementById("ctx-fda-chip");
+        if (fda.fda_granted) {
+          const fm = d.focus_mode && d.focus_mode.active ? ` · 专注模式:${d.focus_mode.mode_name || d.focus_mode.mode_id}` : "";
+          fdaChip.textContent = `Screen Time/专注模式：已打通${fm}`;
+          fdaChip.className = "chip ok";
+        } else {
+          fdaChip.textContent = "Screen Time/专注模式：待授权";
+          fdaChip.className = "chip";
+        }
+
+        const devs = d.devices || [];
+        document.getElementById("ctx-devices-strip").innerHTML = devs.map(dev => {
+          const online = dev.status === "online" || dev.status === "active" || dev.status === "synced";
+          const bat = dev.battery_percent != null ? ` ${dev.battery_percent}%` : "";
+          const loc = dev.location_label ? ` @${dev.location_label}` : "";
+          return `<span class="chip ${online ? "ok" : ""}">${escapeHtml(dev.name)} · ${escapeHtml(dev.status)}${escapeHtml(bat)}${escapeHtml(loc)}</span>`;
+        }).join("");
+      } catch (_) {}
+    }
+
+    function setTimelineDeviceFilter(filterVal) {
+      state.timelineDeviceFilter = filterVal || "all";
+      renderDailyTimeline();
+    }
+
+    function renderDailyTimeline() {
+      const d = state.timelineData;
+      if (!d) return;
+      const allSegs = d.segments || [];
+      const st = d.summary_by_state || {};
+      const dv = d.summary_by_device || {};
+
+      const appleSet = new Set();
+      Object.keys(dv).forEach(k => { if (k.startsWith("apple-")) appleSet.add(k); });
+      allSegs.forEach(s => { if ((s.primary_device || "").startsWith("apple-")) appleSet.add(s.primary_device); });
+      const appleDevs = Array.from(appleSet).sort();
+
+      const filterBtns = [
+        { key: "all", label: "全部" },
+        { key: "iphone", label: "iPhone" },
+        { key: "mac", label: "Mac" },
+      ];
+      if (appleDevs.length >= 2) {
+        appleDevs.forEach(devId => {
+          const shortId = devId.replace(/^apple-/, "").slice(0, 8);
+          filterBtns.push({ key: devId, label: `iPhone · ${shortId}` });
+        });
+      }
+
+      if (!filterBtns.some(b => b.key === state.timelineDeviceFilter)) {
+        state.timelineDeviceFilter = "all";
+      }
+
+      const segEl = document.getElementById("ctx-timeline-device-seg");
+      if (segEl) {
+        segEl.innerHTML = "";
+        filterBtns.forEach(b => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "seg-btn" + (state.timelineDeviceFilter === b.key ? " active" : "");
+          btn.dataset.filter = b.key;
+          btn.textContent = b.label;
+          btn.onclick = () => setTimelineDeviceFilter(b.key);
+          segEl.appendChild(btn);
+        });
+      }
+
+      const f = state.timelineDeviceFilter;
+      const segs = allSegs.slice().reverse().filter(s => {
+        const pd = s.primary_device || "";
+        if (f === "all") return true;
+        if (f === "iphone") return pd.startsWith("apple-");
+        if (f === "mac") return pd === "mac-local";
+        return pd === f;
+      });
+
+      const stText = Object.entries(st).map(([k, v]) => `${SEG_STATE_TEXT[k] || k} ${v}m`).join(" · ");
+      const dvText = Object.entries(dv).map(([k, v]) => `${k} ${v}m`).join(" · ");
+      const filterText = f !== "all" ? ` ｜ 当前筛选: ${segs.length} 条` : "";
+      document.getElementById("ctx-timeline-summary").textContent = stText
+        ? `状态汇总: ${stText}${dvText ? ` ｜ 设备: ${dvText}` : ""}${filterText}`
+        : "暂无该日时间轴切片";
+
+      const emptyMsg = f !== "all"
+        ? "该设备当日暂无时间轴记录"
+        : "暂无融合时间轴记录（等待后台采集切片）";
+      document.getElementById("ctx-timeline-list").innerHTML = segs.map(s => {
+        const t1 = (s.started_at || "").slice(11, 16);
+        const t2 = (s.ended_at || "").slice(11, 16);
+        const loc = s.location_label ? ` @${s.location_label}` : "";
+        const hr = s.meta && s.meta.avg_hr ? ` · ${s.meta.avg_hr}bpm` : "";
+        return `
+          <div class="feed-item">
+            <div class="feed-left" style="min-width:0; flex:1;">
+              <span class="chip ${SEG_STATE_CHIP[s.state] || ""}">${escapeHtml(SEG_STATE_TEXT[s.state] || s.state)}</span>
+              <span class="chip">${escapeHtml(s.primary_device)}</span>
+              <strong style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(s.title)}${escapeHtml(loc)}${escapeHtml(hr)}</strong>
+            </div>
+            <span class="feed-time">${t1}–${t2} (${s.duration_min}m)</span>
+          </div>`;
+      }).join("") || `<div class="empty-state" style="padding:14px;">${emptyMsg}</div>`;
+    }
+
+    async function loadDailyTimeline() {
+      const dateInput = document.getElementById("ctx-timeline-date");
+      if (dateInput && !dateInput.value) dateInput.value = todayDateStr();
+      const targetDate = (dateInput && dateInput.value) ? dateInput.value : todayDateStr();
+      try {
+        const d = await api(`/api/timeline?date=${encodeURIComponent(targetDate)}&rebuild=1`);
+        state.timelineData = d;
+        renderDailyTimeline();
+      } catch (_) {}
+    }
+
+    async function labelCurrentPlace() {
+      const label = prompt("请输入当前网络环境的地点名称（如：家、公司、工作室）：", "家");
+      if (!label || !label.trim()) return;
+      try {
+        const d = await api("/api/places", { method: "POST", body: JSON.stringify({ label: label.trim() }) });
+        showToast(`已绑定当前路由器 (${d.router_mac}) 为「${d.label}」`, "ok");
+        await loadUnifiedContext();
+        await loadDailyTimeline();
+      } catch (e) {
+        showToast("标记地点失败: " + e.message, "err");
+      }
+    }
+
+    function setFocusPreset(mins, btn) {
+      state.focusPresetMin = mins;
+      document.querySelectorAll("#focus-preset-seg .seg-btn").forEach(b => {
+        b.classList.toggle("active", b === btn);
+        b.classList.toggle("amber", b === btn);
+      });
+      if (!state.activeFocus) document.getElementById("focus-timer-text").textContent = `${String(mins).padStart(2, "0")}:00`;
+    }
+
+    function fmtCountdown(sec) {
+      sec = Math.max(0, Math.floor(sec));
+      const m = Math.floor(sec / 60), s = sec % 60;
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
+    function renderActiveFocusUI() {
+      const f = state.activeFocus;
+      const idle = document.getElementById("focus-idle-pane"), act = document.getElementById("focus-active-pane");
+      const banner = document.getElementById("focus-checkin-alert");
+      const arc = document.getElementById("focus-ring-arc"), circ = 2 * Math.PI * 74;
+      if (!f) {
+        idle.classList.remove("hidden"); act.classList.add("hidden"); banner.classList.add("hidden");
+        document.getElementById("focus-timer-text").textContent = `${String(state.focusPresetMin).padStart(2, "0")}:00`;
+        document.getElementById("focus-ring-sub").textContent = "准备就绪";
+        arc.style.strokeDashoffset = "0"; arc.setAttribute("stroke", "#f59e0b");
+        return;
+      }
+      idle.classList.add("hidden"); act.classList.remove("hidden");
+      const tot = Math.max(60, f.planned_minutes * 60);
+      const rem = f.remaining_seconds ?? 0;
+      document.getElementById("focus-timer-text").textContent = fmtCountdown(rem);
+      document.getElementById("focus-ring-sub").textContent = f.checkin_pending ? "等待打卡!" : `共 ${f.planned_minutes}m`;
+      arc.style.strokeDashoffset = String(circ * (1 - Math.min(1, rem / tot)));
+      arc.setAttribute("stroke", f.checkin_pending ? "#f43f5e" : "#10b981");
+      document.getElementById("focus-active-title").textContent = f.title;
+      document.getElementById("focus-active-strict").textContent = STRICT_TEXT[f.strictness] || f.strictness;
+      document.getElementById("focus-active-meta").textContent = `距下次打卡 ${f.next_checkin_in_seconds != null ? fmtCountdown(f.next_checkin_in_seconds) : "--"} · 漏打卡 ${f.missed_checkins} 次`;
+      if (f.checkin_pending) {
+        banner.classList.remove("hidden");
+        banner.classList.toggle("danger", f.missed_checkins > 0);
+        document.getElementById("checkin-alert-sub").textContent = "手环已震动提醒！在网页点打卡，或在手环音乐界面按「播放」即可确认。";
+      } else banner.classList.add("hidden");
+    }
+
+    async function loadStudyFocus() {
+      try {
+        const d = await api("/api/study/focus");
+        state.activeFocus = d.active;
+        renderActiveFocusUI();
+      } catch (_) {}
+    }
+
+    async function startFocus(btn = null, taskId = null, taskTitle = null, mins = null, strict = null) {
+      await withBtn(btn, "启动中...", async () => {
+        try {
+          const title = taskTitle || document.getElementById("focus-title").value.trim() || "深度专注学习";
+          const planned = mins || state.focusPresetMin || 25;
+          const strictness = strict || document.getElementById("focus-strict-sel").value;
+          await api("/api/study/focus/start", {
+            method: "POST",
+            body: JSON.stringify({ task_id: taskId, title, planned_minutes: planned, checkin_interval_min: Math.min(20, Math.max(5, Math.floor(planned / 2))), grace_minutes: 3, strictness })
+          });
+          showToast(`专注「${title}」已开始 (${planned}m)`, "ok");
+          await loadStudyFocus(); loadStudyTasks(); refreshHealth(); switchTab("home");
+        } catch (e) { showToast("启动失败: " + e.message, "err"); }
+      });
+    }
+
+    async function checkinFocus(btn) {
+      await withBtn(btn, "打卡中...", async () => {
+        try { await api("/api/study/focus/checkin", { method: "POST" }); showToast("已确认专注打卡！", "ok"); loadStudyFocus(); }
+        catch (e) { showToast("打卡失败: " + e.message, "err"); }
+      });
+    }
+
+    async function extendFocusNow(btn) {
+      await withBtn(btn, null, async () => {
+        try {
+          const d = await api("/api/agent/command", { method: "POST", body: JSON.stringify({ text: "延长5分钟" }) });
+          showToast(d.reply || "已延长 5 分钟", "ok"); loadStudyFocus();
+        } catch (e) { showToast("延长失败: " + e.message, "err"); }
+      });
+    }
+
+    async function stopFocus(status, markDone, btn) {
+      await withBtn(btn, null, async () => {
+        try {
+          await api("/api/study/focus/stop", { method: "POST", body: JSON.stringify({ status, mark_task_completed: markDone }) });
+          showToast(status === "completed" ? "本次专注已完成！" : "已中止本次专注", "ok");
+          loadStudyFocus(); loadStudyTasks(); refreshHealth();
+        } catch (e) { showToast("操作失败: " + e.message, "err"); }
+      });
+    }
+
+    /* Tasks & Timeline */
+    async function loadStudyTasks() {
+      const d = await api("/api/study/tasks");
+      state.tasks.clear();
+      const tasks = d.tasks || [];
+      document.getElementById("tasks-list").innerHTML = tasks.map(t => {
+        state.tasks.set(t.id, t);
+        const cls = t.status === "overdue" ? "danger-left" : (t.status === "active" ? "accent-left" : "");
+        return `
+          <div class="row-card ${cls}">
+            <div style="min-width:0; flex:1;">
+              <div class="row" style="gap: 7px;">
+                <strong>${escapeHtml(t.title)}</strong>
+                <span class="chip blue">${escapeHtml(t.subject)}</span>
+                <span class="chip ${t.status === "overdue" ? "err" : (t.status === "completed" ? "ok" : "warn")}">${TASK_STATUS_TEXT[t.status] || t.status}</span>
+              </div>
+              <div class="card-sub" style="margin-top:4px;">预计 ${t.planned_minutes}m · ${t.deadline ? `截止 ${escapeHtml(t.deadline)}` : "无截止"} · ${STRICT_TEXT[t.strictness] || t.strictness}</div>
+            </div>
+            <div class="row" style="gap: 6px;">
+              ${t.status !== "completed" ? `<button class="btn btn-primary btn-sm" onclick="startTaskFocus(${t.id}, this)">专注</button>` : ""}
+              ${t.status !== "completed" ? `<button class="btn btn-ok btn-sm" onclick="completeStudyTask(${t.id})">完成</button>` : ""}
+              <button class="btn btn-sm" onclick="openTaskModal(${t.id})">编辑</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteStudyTask(${t.id})">删</button>
+            </div>
+          </div>`;
+      }).join("") || `<div class="empty-state">暂无学习任务，点击右上角「+ 新建学习任务」</div>`;
+      renderHomeTimeline();
+    }
+
+    function startTaskFocus(id, btn) {
+      const t = state.tasks.get(id);
+      if (t) startFocus(btn, t.id, t.title, t.planned_minutes, t.strictness);
+    }
+
+    async function completeStudyTask(id) {
+      const t = state.tasks.get(id); if (!t) return;
+      try { await api(`/api/study/tasks/${id}`, { method: "PUT", body: JSON.stringify({ ...t, status: "completed" }) }); showToast(`已完成「${t.title}」`, "ok"); loadStudyTasks(); refreshHealth(); }
+      catch (e) { showToast("失败: " + e.message, "err"); }
+    }
+
+    function openTaskModal(id = null) {
+      state.editingTaskId = id;
+      const t = id !== null ? state.tasks.get(id) : null;
+      document.getElementById("task-modal-title").textContent = t ? `编辑任务 #${id}` : "新建学习任务";
+      document.getElementById("task-title").value = t ? t.title : "";
+      document.getElementById("task-subject").value = t ? (t.subject || "通用学习") : "通用学习";
+      document.getElementById("task-mins").value = t ? t.planned_minutes : 45;
+      document.getElementById("task-deadline").value = t ? toDatetimeLocalVal(t.deadline) : "";
+      document.getElementById("task-strictness").value = t ? (t.strictness || "normal") : "normal";
+      openModal("modal-task");
+    }
+
+    async function submitStudyTask(btn) {
+      const title = document.getElementById("task-title").value.trim();
+      if (!title) return showToast("请输入任务名称", "err");
+      const prev = state.editingTaskId !== null ? state.tasks.get(state.editingTaskId) : null;
+      const body = {
+        title, subject: document.getElementById("task-subject").value.trim() || "通用学习",
+        planned_minutes: Number(document.getElementById("task-mins").value || 45),
+        deadline: document.getElementById("task-deadline").value,
+        strictness: document.getElementById("task-strictness").value,
+        status: prev ? prev.status : "pending",
+      };
+      await withBtn(btn, "保存中...", async () => {
+        try {
+          if (state.editingTaskId !== null) await api(`/api/study/tasks/${state.editingTaskId}`, { method: "PUT", body: JSON.stringify(body) });
+          else await api("/api/study/tasks", { method: "POST", body: JSON.stringify(body) });
+          closeModal("modal-task"); showToast("学习任务已保存", "ok"); loadStudyTasks(); refreshHealth();
+        } catch (e) { showToast("保存失败: " + e.message, "err"); }
+      });
+    }
+
+    async function deleteStudyTask(id) {
+      try { await api(`/api/study/tasks/${id}`, { method: "DELETE" }); showToast("任务已删除", "ok"); loadStudyTasks(); refreshHealth(); }
+      catch (e) { showToast("删除失败: " + e.message, "err"); }
+    }
+
+    function renderHomeTimeline() {
+      const items = [];
+      for (const t of state.tasks.values()) {
+        if (t.status !== "completed") items.push({ kind: "task", id: t.id, badge: t.status === "overdue" ? "已逾期" : "待办", cls: t.status === "overdue" ? "err" : "warn", title: t.title, sub: `${t.planned_minutes}m · ${t.deadline ? t.deadline.slice(5, 16) : "今日"}`, sort: t.deadline || "00:00" });
+      }
+      for (const ev of state.calendar.values()) {
+        if (ev.enabled) items.push({ kind: "cal", id: ev.id, badge: "日程", cls: "blue", title: ev.title, sub: (ev.start_time || "").slice(5, 16), sort: ev.start_time || "99:99" });
+      }
+      for (const rt of state.routines.values()) {
+        if (rt.enabled) items.push({ kind: "rt", id: rt.id, badge: rt.time, cls: "ok", title: rt.title, sub: MODE_TEXT[rt.mode] || rt.mode, sort: rt.time || "99:99" });
+      }
+      items.sort((a, b) => a.sort.localeCompare(b.sort));
+      document.getElementById("home-timeline").innerHTML = items.slice(0, 12).map(it => `
+        <div class="feed-item">
+          <div class="feed-left">
+            <span class="chip ${it.cls}">${escapeHtml(it.badge)}</span>
+            <strong style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(it.title)}</strong>
+            <span class="feed-detail">${escapeHtml(it.sub)}</span>
+          </div>
+          ${it.kind === "task" ? `<div class="row" style="gap:4px;"><button class="btn btn-sm btn-primary" onclick="startTaskFocus(${it.id}, this)">专注</button><button class="btn btn-sm btn-ok" onclick="completeStudyTask(${it.id})">✓</button></div>` : ""}
+        </div>`).join("") || `<div class="empty-state">今日暂无待办或定时安排，可直接用上方指挥框新建</div>`;
+    }
+
+    /* Monitor & Rules Config */
+    async function loadMonitorConfig() {
+      try {
+        const d = await api("/api/monitor/config");
+        const c = d.config;
+        document.getElementById("cfg-mon-en").checked = !!c.monitor_enabled;
+        document.getElementById("cfg-study-en").checked = !!c.study_supervision_enabled;
+        document.getElementById("cfg-interval").value = c.monitor_interval_min;
+        document.getElementById("cfg-cooldown").value = c.alert_cooldown_min;
+        document.getElementById("cfg-bat-low").value = c.battery_low_threshold;
+        document.getElementById("cfg-hr-hi").value = c.hr_high_threshold;
+        document.getElementById("cfg-hr-lo").value = c.hr_low_threshold;
+        document.getElementById("cfg-sed-min").value = c.sedentary_alert_min;
+        document.getElementById("cfg-act-start").value = c.active_hours_start;
+        document.getElementById("cfg-act-end").value = c.active_hours_end;
+
+        document.getElementById("cfg-mac-en").checked = c.mac_monitor_enabled !== false;
+        document.getElementById("cfg-hud-en").checked = c.music_hud_enabled !== false;
+        document.getElementById("cfg-grace-sec").value = c.distraction_grace_sec ?? 30;
+        document.getElementById("cfg-whitelist").value = c.focus_whitelist || "";
+        document.getElementById("cfg-blacklist").value = c.distraction_blacklist || "";
+        document.getElementById("cfg-url-whitelist").value = c.focus_url_whitelist || "";
+        document.getElementById("cfg-url-blacklist").value = c.distraction_url_blacklist || "";
+
+        document.getElementById("cfg-w-city").value = c.weather_city || "Beijing";
+        document.getElementById("cfg-w-auto").checked = c.weather_auto_sync !== false;
+        document.getElementById("w-city").textContent = c.weather_city || "Beijing";
+        if (c.active_scene) markSceneButtons(c.active_scene);
+      } catch (_) {}
+    }
+
+    async function saveMonitorConfig(btn) {
+      await withBtn(btn, "保存中...", async () => {
+        try {
+          await api("/api/monitor/config", {
+            method: "PUT",
+            body: JSON.stringify({
+              monitor_enabled: document.getElementById("cfg-mon-en").checked,
+              study_supervision_enabled: document.getElementById("cfg-study-en").checked,
+              monitor_interval_min: Number(document.getElementById("cfg-interval").value),
+              alert_cooldown_min: Number(document.getElementById("cfg-cooldown").value),
+              battery_low_threshold: Number(document.getElementById("cfg-bat-low").value),
+              hr_high_threshold: Number(document.getElementById("cfg-hr-hi").value),
+              hr_low_threshold: Number(document.getElementById("cfg-hr-lo").value),
+              sedentary_alert_min: Number(document.getElementById("cfg-sed-min").value),
+              active_hours_start: document.getElementById("cfg-act-start").value,
+              active_hours_end: document.getElementById("cfg-act-end").value,
+            })
+          });
+          showToast("后台监控规则已保存", "ok");
+        } catch (e) { showToast("保存失败: " + e.message, "err"); }
+      });
+    }
+
+    async function saveDistractionRules(btn) {
+      await withBtn(btn, "保存中...", async () => {
+        try {
+          await api("/api/monitor/config", {
+            method: "PUT",
+            body: JSON.stringify({
+              mac_monitor_enabled: document.getElementById("cfg-mac-en").checked,
+              music_hud_enabled: document.getElementById("cfg-hud-en").checked,
+              distraction_grace_sec: Number(document.getElementById("cfg-grace-sec").value || 30),
+              focus_whitelist: document.getElementById("cfg-whitelist").value,
+              distraction_blacklist: document.getElementById("cfg-blacklist").value,
+              focus_url_whitelist: document.getElementById("cfg-url-whitelist").value,
+              distraction_url_blacklist: document.getElementById("cfg-url-blacklist").value,
+            })
+          });
+          closeModal("modal-distract-rules");
+          showToast("防摸鱼规则已生效", "ok");
+          loadActivitySummary();
+        } catch (e) { showToast("保存失败: " + e.message, "err"); }
+      });
+    }
+
+    async function saveWeatherPrefs(btn) {
+      await withBtn(btn, "同步中...", async () => {
+        try {
+          const city = document.getElementById("cfg-w-city").value.trim() || "Beijing";
+          const auto = document.getElementById("cfg-w-auto").checked;
+          await api("/api/monitor/config", { method: "PUT", body: JSON.stringify({ weather_auto_sync: auto }) });
+          const d = await api("/api/band/weather/sync", { method: "POST", body: JSON.stringify({ city }) });
+          if (d.weather) applyWeatherUI(d.weather);
+          showToast(`天气城市已设为 ${city} 并已同步手环`, "ok");
+        } catch (e) { showToast("天气设置失败: " + e.message, "err"); }
+      });
+    }
+
+    /* Snapshots & Sparkline */
+    function setChartMetric(m) {
+      state.chartMetric = m;
+      document.querySelectorAll("#chart-metric-seg .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.m === m));
+      renderSparkline();
+    }
+
+    async function collectSnapshotNow(btn) {
+      await withBtn(btn, "采集中...", async () => {
+        try {
+          const d = await api("/api/monitor/collect", { method: "POST" });
+          applyBatteryUI(d.battery); applyStatsUI(d.stats); loadSnapshots(); loadHealthMetrics();
+          showToast("实时体征采样已保存", "ok");
+        } catch (e) { showToast("采集失败: " + e.message, "err"); }
+      });
+    }
+
+    function fmtDurMin(m) {
+      if (m == null || isNaN(m)) return "--";
+      const h = Math.floor(Number(m) / 60), mm = Math.round(Number(m) % 60);
+      return h > 0 ? `${h}h${mm}m` : `${mm}m`;
+    }
+
+    function stressLevelLabel(v) {
+      if (v == null) return "暂无记录";
+      if (v <= 29) return "轻松";
+      if (v <= 59) return "正常";
+      if (v <= 79) return "中等";
+      return "偏高";
+    }
+
+    function applyHealthOverviewUI(ov) {
+      if (!ov) return;
+      state.healthMetrics = ov;
+      const lat = ov.latest || {};
+      const sl = ov.latest_sleep || null;
+
+      if (lat.heart_rate_bpm != null) {
+        const curHr = document.getElementById("m-hr").textContent;
+        if (!curHr || curHr === "--") document.getElementById("m-hr").textContent = String(lat.heart_rate_bpm);
+      }
+      document.getElementById("m-spo2").textContent = lat.spo2_percent != null ? `${lat.spo2_percent}%` : "--";
+      document.getElementById("m-stress").textContent = lat.stress_score != null ? `${lat.stress_score}` : "--";
+      document.getElementById("m-sleep").textContent = sl ? fmtDurMin(sl.total_minutes) : "--";
+
+      document.getElementById("bio-spo2-val").textContent = lat.spo2_percent != null ? `${lat.spo2_percent}%` : "--%";
+      document.getElementById("bio-spo2-at").textContent = lat.spo2_at ? `记录于 ${lat.spo2_at.slice(5, 16)}` : "未开启或暂无血氧记录";
+
+      document.getElementById("bio-stress-val").textContent = lat.stress_score != null ? `${lat.stress_score} · ${stressLevelLabel(lat.stress_score)}` : "--";
+      document.getElementById("bio-stress-at").textContent = lat.stress_at ? `记录于 ${lat.stress_at.slice(5, 16)}` : "未开启或暂无压力记录";
+
+      if (sl) {
+        const rrTxt = sl.avg_respiratory_rate != null ? ` · 呼吸 ${sl.avg_respiratory_rate}/分` : "";
+        document.getElementById("bio-sleep-val").textContent = `${fmtDurMin(sl.total_minutes)}${rrTxt}`;
+        const spTxt = sl.avg_spo2 != null ? ` · 夜间血氧 ${sl.avg_spo2}%` : "";
+        const qTxt = sl.sleep_quality != null ? ` · 评分 ${sl.sleep_quality}` : "";
+        document.getElementById("bio-sleep-meta").textContent = `${(sl.bed_at || "").slice(5, 16)} → ${(sl.wakeup_at || "").slice(11, 16)}${qTxt}${spTxt}`;
+
+        const deep = sl.deep_minutes || 0, light = sl.light_minutes || 0, rem = sl.rem_minutes || 0, awake = sl.awake_minutes || 0;
+        const tot = Math.max(1, deep + light + rem + awake);
+        const sessionsHtml = (ov.sleep_sessions || []).slice(0, 4).map(x => `
+          <div class="chip">${escapeHtml((x.bed_at || "").slice(5, 10))} · 总 ${fmtDurMin(x.total_minutes)} (深${x.deep_minutes}m / 浅${x.light_minutes}m / REM${x.rem_minutes}m)</div>
+        `).join("");
+        document.getElementById("bio-sleep-detail").innerHTML = `
+          <div class="row" style="justify-content: space-between; font-size: 12px; color: var(--text-2);">
+            <span>深睡 ${deep}m · 浅睡 ${light}m · REM ${rem}m · 清醒 ${awake}m</span>
+          </div>
+          <div style="height: 10px; border-radius: 99px; background: rgba(255,255,255,0.06); overflow: hidden; display: flex;">
+            <div style="width: ${(deep / tot) * 100}%; background: #4f46e5;" title="深睡"></div>
+            <div style="width: ${(light / tot) * 100}%; background: #38bdf8;" title="浅睡"></div>
+            <div style="width: ${(rem / tot) * 100}%; background: #a855f7;" title="REM"></div>
+            <div style="width: ${(awake / tot) * 100}%; background: #f59e0b;" title="清醒"></div>
+          </div>
+          ${sessionsHtml ? `<div class="row" style="flex-wrap: wrap; gap: 6px; margin-top: 2px;">${sessionsHtml}</div>` : ""}
+        `;
+      } else {
+        document.getElementById("bio-sleep-val").textContent = "--";
+        document.getElementById("bio-sleep-meta").textContent = "暂无睡眠记录（佩戴入睡后可点「同步体征文件」获取）";
+        document.getElementById("bio-sleep-detail").innerHTML = "";
+      }
+      renderSparkline();
+    }
+
+    async function loadHealthMetrics() {
+      try {
+        const d = await api("/api/health/metrics?days=7&limit=200");
+        applyHealthOverviewUI(d);
+      } catch (_) {}
+    }
+
+    async function syncHealthFilesNow(btn = null) {
+      await withBtn(btn, "同步体征中...", async () => {
+        try {
+          const d = await api("/api/band/health/sync?include_past=true&max_files=24", { method: "POST" });
+          if (d.overview) applyHealthOverviewUI(d.overview);
+          const s = d.sync || {};
+          showToast(`体征文件同步完成：${s.files_fetched ?? 0} 个文件（日常 ${s.daily_count ?? 0} · 手动 ${s.manual_count ?? 0} · 睡眠 ${s.sleep_count ?? 0}）`, "ok");
+          loadLogs();
+        } catch (e) {
+          showToast("体征文件同步失败: " + e.message, "err");
+        }
+      });
+    }
+
+    function applyHealthConfigToForm(cfg) {
+      if (!cfg) return;
+      if (cfg.spo2) {
+        document.getElementById("hcfg-spo2-mode").value = String(cfg.spo2.mode ?? 0);
+        document.getElementById("hcfg-spo2-low").value = cfg.spo2.alarm_low_enabled ? String(cfg.spo2.alarm_low_threshold || 90) : "0";
+      }
+      if (cfg.stress) {
+        document.getElementById("hcfg-stress-all").checked = !!cfg.stress.all_day_tracking;
+        document.getElementById("hcfg-stress-relax").checked = !!cfg.stress.relax_reminder_enabled;
+      }
+      if (cfg.heart_rate) {
+        document.getElementById("hcfg-hr-interval").value = cfg.heart_rate.enabled ? String(cfg.heart_rate.interval ?? 0) : "-1";
+        document.getElementById("hcfg-hr-adv").checked = !!cfg.heart_rate.advanced_sleep_monitoring;
+      }
+    }
+
+    async function loadHealthConfig(btn = null) {
+      await withBtn(btn, "读取中...", async () => {
+        try {
+          const d = await api("/api/band/health/config");
+          applyHealthConfigToForm(d.config);
+          if (btn) showToast("已读取手环体征监测配置", "ok");
+        } catch (e) {
+          if (btn) showToast("读取体征配置失败: " + e.message, "err");
+        }
+      });
+    }
+
+    async function saveHealthConfig(btn = null) {
+      await withBtn(btn, "写入中...", async () => {
+        try {
+          const hrIv = Number(document.getElementById("hcfg-hr-interval").value);
+          const spLow = Number(document.getElementById("hcfg-spo2-low").value);
+          const payload = {
+            spo2_mode: Number(document.getElementById("hcfg-spo2-mode").value),
+            spo2_alarm_low_enabled: spLow > 0,
+            spo2_alarm_low_threshold: spLow > 0 ? spLow : undefined,
+            stress_all_day: document.getElementById("hcfg-stress-all").checked,
+            stress_relax_reminder: document.getElementById("hcfg-stress-relax").checked,
+            hr_enabled: hrIv >= 0,
+            hr_interval: hrIv >= 0 ? hrIv : undefined,
+            hr_advanced_sleep: document.getElementById("hcfg-hr-adv").checked,
+          };
+          const d = await api("/api/band/health/config", { method: "PUT", body: JSON.stringify(payload) });
+          applyHealthConfigToForm(d.config);
+          showToast("手环监测开关已写入生效", "ok");
+          loadLogs();
+        } catch (e) {
+          showToast("写入体征配置失败: " + e.message, "err");
+        }
+      });
+    }
+
+    async function loadSnapshots() {
+      try {
+        const d = await api("/api/monitor/snapshots?limit=24");
+        state.snapshots = d.snapshots || [];
+        renderSparkline();
+        document.getElementById("snapshots-strip").innerHTML = state.snapshots.slice(0, 6).map(s => `
+          <div class="chip">${escapeHtml((s.created_at || "").slice(11, 16))} · ${s.battery_percent ?? "-"}% · 步${s.steps ?? "-"} · 心${s.heart_rate_bpm ?? "-"}</div>`).join("");
+      } catch (_) {}
+    }
+
+    function renderSparkline() {
+      const box = document.getElementById("spark-box");
+      let pts = [];
+      if (state.chartMetric === "spo2") {
+        pts = ((state.healthMetrics && state.healthMetrics.spo2_series) || []).map(p => ({ t: (p.recorded_at || "").slice(5, 16), v: p.value }));
+      } else if (state.chartMetric === "stress") {
+        pts = ((state.healthMetrics && state.healthMetrics.stress_series) || []).map(p => ({ t: (p.recorded_at || "").slice(5, 16), v: p.value }));
+      } else if (state.chartMetric === "heart_rate_bpm") {
+        const hm = ((state.healthMetrics && state.healthMetrics.hr_series) || []).map(p => ({ t: (p.recorded_at || "").slice(5, 16), v: p.value }));
+        const sn = [...state.snapshots].reverse().map(s => ({ t: (s.created_at || "").slice(5, 16), v: s.heart_rate_bpm })).filter(p => p.v !== null && p.v !== undefined);
+        pts = hm.length >= sn.length ? hm : sn;
+      } else {
+        pts = [...state.snapshots].reverse().map(s => ({ t: (s.created_at || "").slice(11, 16), v: s[state.chartMetric] })).filter(p => p.v !== null && p.v !== undefined);
+      }
+      if (!pts.length) { box.innerHTML = `<div class="empty-state" style="padding:28px;border:0;">暂无体征历史数据</div>`; return; }
+      const w = 620, h = 105, pad = 12, vals = pts.map(p => Number(p.v));
+      const min = Math.min(...vals), max = Math.max(...vals), span = Math.max(1, max - min);
+      const colorMap = { battery_percent: "#10b981", steps: "#f59e0b", heart_rate_bpm: "#f43f5e", spo2: "#22d3ee", stress: "#a78bfa" };
+      const color = colorMap[state.chartMetric] || "#10b981";
+      const coords = pts.map((p, i) => [pts.length === 1 ? w / 2 : pad + (i / (pts.length - 1)) * (w - pad * 2), h - pad - ((Number(p.v) - min) / span) * (h - pad * 2)]);
+      const poly = coords.map(c => c.join(",")).join(" ");
+      const last = vals[vals.length - 1];
+      box.innerHTML = `<div style="position:relative;width:100%;height:100%;"><div style="position:absolute;top:4px;right:8px;font-size:11px;color:var(--muted);">最新 ${last} · 范围 ${min}~${max} (${pts.length}点)</div><svg viewBox="0 0 ${w} ${h}" width="100%" height="100%" preserveAspectRatio="none"><polyline fill="none" stroke="${color}" stroke-width="2.5" points="${poly}" />${coords.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.8" fill="${color}" />`).join("")}</svg></div>`;
+    }
+
+    /* Alarms, Reminders, Calendar, Routines */
+    function initWeekdayPills() {
+      const wrap = document.getElementById("alarm-wd-pills");
+      wrap.innerHTML = [["一",1],["二",2],["三",4],["四",8],["五",16],["六",32],["日",64]].map(([n, b]) =>
+        `<label class="wd-pill"><input type="checkbox" value="${b}" onchange="this.parentElement.classList.toggle('checked', this.checked)" />${n}</label>`).join("");
+    }
+    function toggleWeekdayBox() {
+      document.getElementById("alarm-wd-wrap").classList.toggle("hidden", document.getElementById("alarm-mode").value !== "custom");
+    }
+
+    function renderAlarms(d) {
+      const alarms = d.alarms || [];
+      state.alarms.clear();
+      document.getElementById("alarm-count-chip").textContent = String(alarms.length);
+      document.getElementById("alarms-grid").innerHTML = alarms.map(a => {
+        state.alarms.set(a.id, a);
+        return `
+          <div class="alarm-card">
+            <div class="alarm-top">
+              <div><div class="alarm-time">${escapeHtml(a.time)}</div><div class="card-sub">${escapeHtml(a.label || "闹钟")}</div></div>
+              <label class="switch"><input type="checkbox" ${a.enabled ? "checked" : ""} onchange="toggleAlarm(${a.id}, this.checked)" /><span class="switch-slider"></span></label>
+            </div>
+            <div class="alarm-foot">
+              <span class="chip">${MODE_TEXT[a.mode] || a.mode}</span>
+              <div class="row" style="gap:5px;"><button class="btn btn-sm" onclick="openAlarmModal(${a.id})">编辑</button><button class="btn btn-danger btn-sm" onclick="deleteAlarm(${a.id})">删</button></div>
+            </div>
+          </div>`;
+      }).join("") || `<div class="empty-state">手环暂无闹钟</div>`;
+    }
+
+    async function loadAlarms(btn = null) {
+      await withBtn(btn, "读取中...", async () => {
+        try { renderAlarms(await api("/api/band/alarms")); if (btn) showToast("闹钟已同步", "ok"); }
+        catch (e) { if (btn) showToast("读取失败: " + e.message, "err"); }
+      });
+    }
+
+    function openAlarmModal(id = null) {
+      state.editingAlarmId = id;
+      const a = id !== null ? state.alarms.get(id) : null;
+      document.getElementById("alarm-modal-title").textContent = a ? `编辑闹钟 #${id}` : "新建手环闹钟";
+      document.getElementById("alarm-time").value = a ? a.time : "07:30";
+      document.getElementById("alarm-label").value = a ? (a.label || "") : "";
+      document.getElementById("alarm-mode").value = a ? (a.mode || "everyday") : "everyday";
+      document.getElementById("alarm-enabled").checked = a ? !!a.enabled : true;
+      const bits = a ? (a.week_days || 0) : 0;
+      document.querySelectorAll("#alarm-wd-pills input").forEach(cb => {
+        cb.checked = !!(bits & Number(cb.value)); cb.parentElement.classList.toggle("checked", cb.checked);
+      });
+      toggleWeekdayBox(); openModal("modal-alarm");
+    }
+
+    async function submitAlarm(btn) {
+      let bits = 0;
+      if (document.getElementById("alarm-mode").value === "custom") {
+        document.querySelectorAll("#alarm-wd-pills input:checked").forEach(cb => { bits |= Number(cb.value); });
+      }
+      const body = { time: document.getElementById("alarm-time").value, label: document.getElementById("alarm-label").value.trim() || "闹钟", mode: document.getElementById("alarm-mode").value, week_days: bits, enabled: document.getElementById("alarm-enabled").checked };
+      await withBtn(btn, "写入中...", async () => {
+        try {
+          if (state.editingAlarmId !== null) await api(`/api/band/alarms/${state.editingAlarmId}`, { method: "PUT", body: JSON.stringify(body) });
+          else await api("/api/band/alarms", { method: "POST", body: JSON.stringify(body) });
+          closeModal("modal-alarm"); showToast("手环闹钟已保存", "ok"); loadAlarms();
+        } catch (e) { showToast("失败: " + e.message, "err"); }
+      });
+    }
+
+    async function toggleAlarm(id, enabled) {
+      const a = state.alarms.get(id); if (!a) return;
+      try { await api(`/api/band/alarms/${id}`, { method: "PUT", body: JSON.stringify({ ...a, enabled }) }); showToast(enabled ? "已开启" : "已关闭", "ok"); }
+      catch (e) { showToast("失败: " + e.message, "err"); loadAlarms(); }
+    }
+
+    async function deleteAlarm(id) {
+      try { await api(`/api/band/alarms/${id}`, { method: "DELETE" }); showToast("已删除闹钟", "ok"); loadAlarms(); }
+      catch (e) { showToast("删除失败: " + e.message, "err"); }
+    }
+
+    function applyTemplate(name) { document.getElementById("alarm-batch").value = TEMPLATES[name] || ""; }
+    async function importAlarms(btn) {
+      await withBtn(btn, "写入中...", async () => {
+        try {
+          const d = await api("/api/band/alarms/batch", { method: "POST", body: JSON.stringify({ content: document.getElementById("alarm-batch").value, replace_existing: document.getElementById("alarm-replace").checked }) });
+          closeModal("modal-alarm-batch"); renderAlarms(d); showToast("批量闹钟已写入手环", "ok");
+        } catch (e) { showToast("导入失败: " + e.message, "err"); }
+      });
+    }
+
+    function renderBandReminders(d) {
+      const rems = d.reminders || [];
+      state.reminders.clear();
+      document.getElementById("band-reminders-list").innerHTML = rems.map(r => {
+        state.reminders.set(r.id, r);
+        const parts = (r.date || "2026-01-01").split("-");
+        return `
+          <div class="row-card">
+            <div class="row" style="gap: 10px; flex:1; min-width:0;">
+              <div class="date-badge"><span class="m">${escapeHtml(parts[1]||"01")}月</span><span class="d">${escapeHtml(parts[2]||"01")}</span></div>
+              <div style="min-width:0;"><div class="row" style="gap:6px;"><strong>${escapeHtml(r.title)}</strong><span class="chip">${MODE_TEXT[r.mode]||r.mode}</span></div><div class="card-sub">${escapeHtml(r.date)} · ${escapeHtml(r.time)}</div></div>
+            </div>
+            <div class="row" style="gap:5px;"><button class="btn btn-sm" onclick="openReminderModal(${r.id})">编辑</button><button class="btn btn-danger btn-sm" onclick="deleteBandReminder(${r.id})">删</button></div>
+          </div>`;
+      }).join("") || `<div class="empty-state">手环暂无原生日程</div>`;
+    }
+
+    async function loadBandReminders(btn = null) {
+      await withBtn(btn, "读取中...", async () => {
+        try { renderBandReminders(await api("/api/band/reminders")); if (btn) showToast("手环日程已刷新", "ok"); }
+        catch (e) { if (btn) showToast("读取失败: " + e.message, "err"); }
+      });
+    }
+
+    function openReminderModal(id = null) {
+      state.editingReminderId = id;
+      const r = id !== null ? state.reminders.get(id) : null;
+      document.getElementById("rem-modal-title").textContent = r ? `编辑手环日程 #${id}` : "新建手环原生日程";
+      document.getElementById("rem-date").value = r ? r.date : todayDateStr();
+      document.getElementById("rem-time").value = r ? r.time : "15:00";
+      document.getElementById("rem-title").value = r ? r.title : "";
+      document.getElementById("rem-mode").value = r ? (r.mode || "once") : "once";
+      openModal("modal-reminder");
+    }
+
+    async function submitBandReminder(btn) {
+      const body = { date: document.getElementById("rem-date").value || todayDateStr(), time: document.getElementById("rem-time").value || "09:00", title: document.getElementById("rem-title").value.trim() || "日程", mode: document.getElementById("rem-mode").value };
+      await withBtn(btn, "写入中...", async () => {
+        try {
+          if (state.editingReminderId !== null) await api(`/api/band/reminders/${state.editingReminderId}`, { method: "PUT", body: JSON.stringify(body) });
+          else await api("/api/band/reminders", { method: "POST", body: JSON.stringify(body) });
+          closeModal("modal-reminder"); showToast("已写入手环日程", "ok"); loadBandReminders();
+        } catch (e) { showToast("失败: " + e.message, "err"); }
+      });
+    }
+
+    async function deleteBandReminder(id) {
+      try { await api(`/api/band/reminders/${id}`, { method: "DELETE" }); showToast("已删除手环日程", "ok"); loadBandReminders(); }
+      catch (e) { showToast("失败: " + e.message, "err"); }
+    }
+
+    async function loadCalendarEvents() {
+      const d = await api("/api/calendar");
+      state.calendar.clear();
+      document.getElementById("calendar-list").innerHTML = (d.events || []).map(ev => {
+        state.calendar.set(ev.id, ev);
+        return `
+          <div class="row-card accent-left">
+            <div style="min-width:0; flex:1;">
+              <div class="row" style="gap:6px;"><strong>${escapeHtml(ev.title)}</strong><span class="chip blue">提前${ev.notify_minutes_before}m</span></div>
+              <div class="card-sub" style="margin-top:4px;">${escapeHtml(ev.start_time)} ~ ${escapeHtml(ev.end_time)}</div>
+            </div>
+            <div class="row" style="gap:5px;"><button class="btn btn-sm" onclick="openCalModal(${ev.id})">编辑</button><button class="btn btn-danger btn-sm" onclick="deleteCalEvent(${ev.id})">删</button></div>
+          </div>`;
+      }).join("") || `<div class="empty-state">暂无日历事件，可新建或导入 .ics</div>`;
+      renderHomeTimeline();
+    }
+
+    function openCalModal(id = null) {
+      state.editingCalendarId = id;
+      const ev = id !== null ? state.calendar.get(id) : null;
+      document.getElementById("cal-modal-title").textContent = ev ? `编辑日历 #${id}` : "新建日历事件";
+      document.getElementById("cal-title").value = ev ? ev.title : "";
+      document.getElementById("cal-loc").value = ev ? (ev.location || "") : "";
+      document.getElementById("cal-start").value = ev ? toDatetimeLocalVal(ev.start_time) : `${todayDateStr()}T16:00`;
+      document.getElementById("cal-end").value = ev ? toDatetimeLocalVal(ev.end_time) : `${todayDateStr()}T17:00`;
+      document.getElementById("cal-notify").value = ev ? ev.notify_minutes_before : 10;
+      document.getElementById("cal-allday").checked = ev ? !!ev.all_day : false;
+      document.getElementById("cal-enabled").checked = ev ? !!ev.enabled : true;
+      document.getElementById("cal-desc").value = ev ? (ev.description || "") : "";
+      openModal("modal-calendar");
+    }
+
+    async function submitCalendarEvent(btn) {
+      const body = {
+        title: document.getElementById("cal-title").value.trim() || "日程", description: document.getElementById("cal-desc").value.trim(),
+        location: document.getElementById("cal-loc").value.trim(), start_time: document.getElementById("cal-start").value,
+        end_time: document.getElementById("cal-end").value, all_day: document.getElementById("cal-allday").checked,
+        notify_minutes_before: Number(document.getElementById("cal-notify").value || 10), enabled: document.getElementById("cal-enabled").checked,
+      };
+      await withBtn(btn, "保存中...", async () => {
+        try {
+          if (state.editingCalendarId !== null) await api(`/api/calendar/${state.editingCalendarId}`, { method: "PUT", body: JSON.stringify(body) });
+          else await api("/api/calendar", { method: "POST", body: JSON.stringify(body) });
+          closeModal("modal-calendar"); showToast("日历事件已保存", "ok"); loadCalendarEvents(); refreshHealth();
+        } catch (e) { showToast("失败: " + e.message, "err"); }
+      });
+    }
+
+    async function deleteCalEvent(id) {
+      try { await api(`/api/calendar/${id}`, { method: "DELETE" }); showToast("已删除日历事件", "ok"); loadCalendarEvents(); refreshHealth(); }
+      catch (e) { showToast("失败: " + e.message, "err"); }
+    }
+
+    async function syncBandCalendar(btn) {
+      await withBtn(btn, "同步中...", async () => {
+        try { const d = await api("/api/band/calendar/sync", { method: "POST" }); showToast(`已同步 ${d.synced_count} 条日历到手环`, "ok"); }
+        catch (e) { showToast("同步失败: " + e.message, "err"); }
+      });
+    }
+
+    function readIcsFile(ev) {
+      const f = ev.target.files && ev.target.files[0]; if (!f) return;
+      const r = new FileReader(); r.onload = () => { document.getElementById("ics-content").value = String(r.result || ""); }; r.readAsText(f);
+    }
+
+    async function submitIcsImport(btn) {
+      const content = document.getElementById("ics-content").value.trim();
+      if (!content) return showToast("请先选择或粘贴 .ics 内容", "err");
+      await withBtn(btn, "导入中...", async () => {
+        try {
+          const d = await api("/api/calendar/import-ics", { method: "POST", body: JSON.stringify({ content, sync_to_band: document.getElementById("ics-sync-band").checked }) });
+          closeModal("modal-ics"); document.getElementById("ics-content").value = "";
+          showToast(`成功导入 ${d.imported} 条日历事件`, "ok"); loadCalendarEvents(); refreshHealth();
+        } catch (e) { showToast("导入失败: " + e.message, "err"); }
+      });
+    }
+
+    async function loadRoutines() {
+      const d = await api("/api/routines");
+      state.routines.clear();
+      document.getElementById("routines-list").innerHTML = (d.routines || []).map(r => {
+        state.routines.set(r.id, r);
+        return `
+          <div class="row-card">
+            <div class="row" style="gap: 10px; flex:1; min-width:0;">
+              <strong style="font-size:18px; font-variant-numeric: tabular-nums;">${escapeHtml(r.time)}</strong>
+              <div><div class="row" style="gap:6px;"><strong>${escapeHtml(r.title)}</strong><span class="chip">${MODE_TEXT[r.mode]||r.mode}</span></div><div class="card-sub">${escapeHtml(r.message)}</div></div>
+            </div>
+            <div class="row" style="gap:5px;">
+              <label class="switch"><input type="checkbox" ${r.enabled ? "checked" : ""} onchange="toggleRoutine(${r.id}, this.checked)" /><span class="switch-slider"></span></label>
+              <button class="btn btn-sm" onclick="testRoutine(${r.id})">测试</button>
+              <button class="btn btn-sm" onclick="openRoutineModal(${r.id})">编辑</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteRoutine(${r.id})">删</button>
+            </div>
+          </div>`;
+      }).join("") || `<div class="empty-state">暂无每日定时提醒</div>`;
+      renderHomeTimeline();
+    }
+
+    function openRoutineModal(id = null) {
+      state.editingRoutineId = id;
+      const r = id !== null ? state.routines.get(id) : null;
+      document.getElementById("rt-modal-title").textContent = r ? `编辑提醒 #${id}` : "新建每日定时提醒";
+      document.getElementById("rt-time").value = r ? r.time : "10:30";
+      document.getElementById("rt-mode").value = r ? (r.mode || "everyday") : "everyday";
+      document.getElementById("rt-title").value = r ? r.title : "";
+      document.getElementById("rt-msg").value = r ? (r.message || "") : "";
+      document.getElementById("rt-vib").checked = r ? !!r.vibrate : true;
+      openModal("modal-routine");
+    }
+
+    async function submitRoutine(btn) {
+      const prev = state.editingRoutineId !== null ? state.routines.get(state.editingRoutineId) : null;
+      const title = document.getElementById("rt-title").value.trim() || "日程提醒";
+      const body = { time: document.getElementById("rt-time").value, title, message: document.getElementById("rt-msg").value.trim() || title, mode: document.getElementById("rt-mode").value, vibrate: document.getElementById("rt-vib").checked, enabled: prev ? !!prev.enabled : true };
+      await withBtn(btn, "保存中...", async () => {
+        try {
+          if (state.editingRoutineId !== null) await api(`/api/routines/${state.editingRoutineId}`, { method: "PUT", body: JSON.stringify(body) });
+          else await api("/api/routines", { method: "POST", body: JSON.stringify(body) });
+          closeModal("modal-routine"); showToast("定时提醒已保存", "ok"); loadRoutines(); refreshHealth();
+        } catch (e) { showToast("失败: " + e.message, "err"); }
+      });
+    }
+
+    async function toggleRoutine(id, enabled) {
+      const r = state.routines.get(id); if (!r) return;
+      try { await api(`/api/routines/${id}`, { method: "PUT", body: JSON.stringify({ ...r, enabled }) }); }
+      catch (e) { showToast("失败: " + e.message, "err"); loadRoutines(); }
+    }
+    async function testRoutine(id) {
+      try { await api(`/api/routines/${id}/test`, { method: "POST" }); showToast("已发送测试推送", "ok"); }
+      catch (e) { showToast("失败: " + e.message, "err"); }
+    }
+    async function deleteRoutine(id) {
+      try { await api(`/api/routines/${id}`, { method: "DELETE" }); showToast("已删除提醒", "ok"); loadRoutines(); refreshHealth(); }
+      catch (e) { showToast("失败: " + e.message, "err"); }
+    }
+    async function importRoutines(btn) {
+      await withBtn(btn, "导入中...", async () => {
+        try {
+          const d = await api("/api/routines/import", { method: "POST", body: JSON.stringify({ content: document.getElementById("routine-batch").value, replace_existing: document.getElementById("routine-replace").checked }) });
+          closeModal("modal-routine-batch"); showToast(`已导入 ${d.imported} 条提醒`, "ok"); loadRoutines(); refreshHealth();
+        } catch (e) { showToast("失败: " + e.message, "err"); }
+      });
+    }
+
+    /* Sedentary & Logs & MCP */
+    function toMins(hhmm) { const [h, m] = (hhmm || "00:00").split(":").map(Number); return (h || 0) * 60 + (m || 0); }
+    function renderDayTimeline() {
+      const on = document.getElementById("sed-on").checked, loff = document.getElementById("sed-lunch-off").checked;
+      const s = toMins(document.getElementById("sed-start").value), e = toMins(document.getElementById("sed-end").value);
+      const ls = toMins(document.getElementById("sed-lunch-start").value), le = toMins(document.getElementById("sed-lunch-end").value);
+      const act = document.getElementById("day-bar-active"), lunch = document.getElementById("day-bar-lunch");
+      act.style.left = `${(s / 1440) * 100}%`; act.style.width = `${on && e > s ? ((e - s) / 1440) * 100 : 0}%`;
+      lunch.style.left = `${(ls / 1440) * 100}%`; lunch.style.width = `${on && loff && le > ls ? ((le - ls) / 1440) * 100 : 0}%`;
+    }
+
+    function applySedentaryToForm(s) {
+      if (!s) return;
+      document.getElementById("sed-on").checked = !!s.on;
+      document.getElementById("sed-start").value = s.start_time || "09:00";
+      document.getElementById("sed-end").value = s.end_time || "18:30";
+      document.getElementById("sed-lunch-off").checked = !!s.no_disturb_lunch;
+      document.getElementById("sed-lunch-start").value = s.lunch_start || "12:00";
+      document.getElementById("sed-lunch-end").value = s.lunch_end || "14:00";
+      document.getElementById("sed-stretch").value = s.stretch_guide ? String(s.stretch_guide) : "";
+      renderDayTimeline();
+    }
+
+    async function loadSedentary(btn = null) {
+      await withBtn(btn, "读取中...", async () => {
+        try { const d = await api("/api/band/sedentary"); applySedentaryToForm(d.sedentary); if (btn) showToast("已同步久坐设置", "ok"); }
+        catch (e) { if (btn) showToast("读取失败: " + e.message, "err"); }
+      });
+    }
+
+    async function saveSedentary(btn) {
+      await withBtn(btn, "写入中...", async () => {
+        try {
+          const sv = document.getElementById("sed-stretch").value;
+          await api("/api/band/sedentary", {
+            method: "PUT",
+            body: JSON.stringify({
+              on: document.getElementById("sed-on").checked, start_time: document.getElementById("sed-start").value,
+              end_time: document.getElementById("sed-end").value, no_disturb_lunch: document.getElementById("sed-lunch-off").checked,
+              lunch_start: document.getElementById("sed-lunch-start").value, lunch_end: document.getElementById("sed-lunch-end").value,
+              stretch_guide: sv ? Number(sv) : null,
+            })
+          });
+          showToast("久坐提醒已写入手环", "ok");
+        } catch (e) { showToast("保存失败: " + e.message, "err"); }
+      });
+    }
+
+    async function loadLogs(btn = null) {
+      await withBtn(btn, null, async () => {
+        try {
+          const d = await api("/api/logs?limit=25");
+          document.getElementById("logs-feed").innerHTML = (d.logs || []).map(l => `
+            <div class="feed-item">
+              <div class="feed-left"><span class="dot ${l.status === "ok" ? "ok" : "err"}"></span><span class="chip">${escapeHtml(l.source)}</span><strong>${escapeHtml(l.action)}</strong><span class="feed-detail">${escapeHtml(l.detail)}</span></div>
+              <span class="feed-time">${escapeHtml((l.created_at || "").slice(5, 19))}</span>
+            </div>`).join("") || `<div class="empty-state">暂无执行日志</div>`;
+        } catch (_) {}
+      });
+    }
+
+    async function loadMcp() {
+      try { const d = await api("/api/mcp-config"); document.getElementById("mcp-json").textContent = JSON.stringify(d.config, null, 2); } catch (_) {}
+    }
+    function copyMcp() { navigator.clipboard.writeText(document.getElementById("mcp-json").textContent); showToast("已复制 MCP JSON", "ok"); }
+
+    /* SSE Live Bus */
+    function initSSE() {
+      if (state.sse) state.sse.close();
+      const es = new EventSource("/api/events");
+      state.sse = es;
+      es.onopen = () => { state.sseOpen = true; updateLiveDot(); };
+      es.onerror = () => { state.sseOpen = false; updateLiveDot(); };
+      const handleEvent = (type, msg) => {
+        try {
+          const p = JSON.parse(msg.data || "{}");
+          const d = p.data && typeof p.data === "object" ? p.data : p;
+          if (type === "connected") {
+            state.sseOpen = true; updateLiveDot();
+            if (d.current_mac_app) applyActivityCurrentUI(d.current_mac_app);
+            if (Array.isArray(d.recent_band_events)) { state.bandEvents = d.recent_band_events; renderBandEvents(state.bandEvents); }
+          } else if (type === "band_connection") { refreshHealth(); }
+          else if (type === "band_event") {
+            loadBandEvents();
+            if (d.key) showToast(`手环按键: ${d.key}`, "ok");
+          } else if (type === "band_find_phone") {
+            showToast("手环触发了反向寻手机，Mac 已发出提醒！", "ok"); loadBandEvents();
+          } else if (type === "focus_update") {
+            loadStudyFocus(); loadAgentBriefing();
+          } else if (type === "activity_update") {
+            applyActivityCurrentUI(d, d.distraction_streak_sec); loadActivitySummary();
+            if (Date.now() - _lastCtxSyncMs > 15000) {
+              _lastCtxSyncMs = Date.now();
+              loadUnifiedContext();
+            }
+          } else if (type === "weather_update") {
+            applyWeatherUI(d);
+          } else if (type === "scene_update") {
+            if (d.scene) markSceneButtons(d.scene);
+            if (typeof d.dnd_enabled === "boolean") document.getElementById("dnd-toggle").checked = d.dnd_enabled;
+            loadMonitorConfig();
+            loadAgentBriefing();
+          } else if (type === "alert_fired") {
+            showToast(`监督报警: ${d.title || "手环提醒"}`, "err"); loadLogs();
+          } else if (type === "snapshot_saved") {
+            loadSnapshots();
+            loadHealthMetrics();
+          } else if (type === "health_synced") {
+            if (d.overview) applyHealthOverviewUI(d.overview);
+            else loadHealthMetrics();
+          } else if (type === "rpk_progress") {
+            const wrap = document.getElementById("rpk-progress-wrap");
+            wrap.classList.remove("hidden");
+            document.getElementById("rpk-progress-bar").style.width = `${d.percent ?? 0}%`;
+            document.getElementById("rpk-progress-pct").textContent = `${d.percent ?? 0}%`;
+            document.getElementById("rpk-progress-text").textContent = `上传分片 ${d.part ?? 0}/${d.total ?? 0}...`;
+          } else if (type === "rpk_installed") {
+            loadRpks();
+          }
+        } catch (_) {}
+      };
+      ["connected", "band_connection", "band_event", "band_find_phone", "focus_update", "activity_update", "weather_update", "scene_update", "alert_fired", "snapshot_saved", "health_synced", "rpk_progress", "rpk_installed"].forEach(name =>
+        es.addEventListener(name, (msg) => handleEvent(name, msg))
+      );
+    }
+
+    function refreshAllLight() {
+      refreshHealth(); loadStudyFocus(); loadStudyTasks(); loadActivitySummary(); loadAgentBriefing(); loadCalendarEvents(); loadRoutines();
+    }
+
+    /* Boot */
+    initWeekdayPills();
+    renderDayTimeline();
+    loadCachedState();
+    loadWeather();
+    refreshHealth();
+    loadMonitorConfig();
+    loadSnapshots();
+    loadHealthMetrics();
+    loadStudyTasks();
+    loadStudyFocus();
+    loadActivitySummary();
+    loadUnifiedContext();
+    loadDailyTimeline();
+    loadAgentBriefing();
+    loadBandEvents();
+    loadCalendarEvents();
+    loadRoutines();
+    loadLogs();
+    loadMcp();
+    loadRpks();
+    initSSE();
+    syncAllBand(true);
+
+    setInterval(() => {
+      if (state.activeFocus) {
+        if (state.activeFocus.remaining_seconds > 0) state.activeFocus.remaining_seconds -= 1;
+        if (state.activeFocus.next_checkin_in_seconds > 0) state.activeFocus.next_checkin_in_seconds -= 1;
+        renderActiveFocusUI();
+      }
+    }, 1000);
+
+    setInterval(refreshHealth, 30000);
+    setInterval(() => {
+      loadStudyFocus(); loadActivitySummary(); loadUnifiedContext(); loadAgentBriefing();
+    }, 20000);
+  </script>
+</body>
+</html>

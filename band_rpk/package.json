@@ -1,0 +1,9 @@
+{
+  "name": "person-evoke-band",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "aiot build",
+    "release": "aiot release"
+  }
+}

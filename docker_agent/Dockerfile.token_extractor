@@ -1,0 +1,15 @@
+FROM python:3.12-slim
+
+RUN python3 -c "import urllib.request, zipfile, io, shutil; \
+    req = urllib.request.Request('https://codeload.github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor/zip/refs/heads/master', headers={'User-Agent': 'curl/8.0'}); \
+    data = urllib.request.urlopen(req, timeout=30).read(); \
+    zf = zipfile.ZipFile(io.BytesIO(data)); \
+    zf.extractall('/opt'); \
+    shutil.move('/opt/Xiaomi-cloud-tokens-extractor-master', '/opt/token_extractor')" \
+    && pip install --no-cache-dir -r /opt/token_extractor/requirements.txt \
+    && useradd --create-home --shell /bin/bash appuser \
+    && chown -R appuser:appuser /opt/token_extractor
+
+WORKDIR /opt/token_extractor
+USER appuser
+ENTRYPOINT ["python3", "token_extractor.py"]
