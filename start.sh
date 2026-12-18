@@ -26,7 +26,7 @@ BAND_COMPANION_TYPE="${BAND_COMPANION_TYPE:-$(_env_val BAND_COMPANION_TYPE 1)}"
 mkdir -p "$DIR/data"
 UID_NUM="$(id -u)"
 BRIDGE_SHA_FILE="$DIR/.bridge.sha"
-CUR_BRIDGE_SHA="$(shasum -a 256 "$DIR/host_ble_bridge/ble_bridge.py" | awk '{print $1}')"
+CUR_BRIDGE_SHA="$(shasum -a 256 "$DIR"/host_ble_bridge/*.py | shasum -a 256 | awk '{print $1}')"
 OLD_BRIDGE_SHA=""
 if [[ -f "$BRIDGE_SHA_FILE" ]]; then
   OLD_BRIDGE_SHA="$(cat "$BRIDGE_SHA_FILE" 2>/dev/null || true)"
@@ -118,7 +118,7 @@ docker run -d \
   -v "$DIR/data:/app/data" \
   --entrypoint python3 \
   person-evoke:latest \
-  -m uvicorn web_app:app --host 0.0.0.0 --port 8765 >/dev/null
+  -m uvicorn evoke.app:app --host 0.0.0.0 --port 8765 >/dev/null
 
 echo "Person Evoke 已启动："
 echo "  Web 管理面板: http://127.0.0.1:${WEB_PORT}"

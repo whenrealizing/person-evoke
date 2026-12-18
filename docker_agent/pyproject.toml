@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "person-evoke"
+version = "0.2.0"
+description = "Person Evoke · Xiaomi Smart Band 9 Pro personal supervision & multi-device context platform"
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=42.0",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic-settings>=2.4",
+    "httpx>=0.27",
+    "icalendar>=5.0",
+    "apscheduler>=3.10,<4.0",
+    "sse-starlette>=2.1",
+    "typer>=0.12",
+    "mcp>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
+
+[project.scripts]
+evoke = "evoke.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["evoke*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

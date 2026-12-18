@@ -1,10 +1,19 @@
 # Person Evoke · 小米手环 9 Pro 个人管理平台
 
 ## 架构与目录结构
-- **`host_ble_bridge/`**：宿主机（Mac）极简可审计 BLE 代理 [`ble_bridge.py`](host_ble_bridge/ble_bridge.py)（仅依赖 `bleak`，绑定 `127.0.0.1:18923`，校验随机 `BRIDGE_TOKEN`）。
+- **`host_ble_bridge/`**：宿主机（Mac）极简可审计 BLE 代理（仅依赖 `bleak<1.0`，绑定 `127.0.0.1:18923`，校验随机 `BRIDGE_TOKEN`），拆分为：
+  - [`ble_bridge.py`](host_ble_bridge/ble_bridge.py)：HTTP 服务入口与请求路由。
+  - [`ble_manager.py`](host_ble_bridge/ble_manager.py)：`SharedBlePool` 与 `BleSession` 连接池管理。
+  - [`macos_host.py`](host_ble_bridge/macos_host.py)：macOS 宿主上下文采集（当前应用、路由器 MAC、闲置时间等）。
 - **`host_apple_reader/`**：可选的只读 macOS 辅助工具（Swift 编译为 `PersonEvokeReader.app`），用于读取本机专注模式与 Biome 远端应用上下文。
-- **`docker_agent/`**：Docker 容器（`person-evoke:latest`，非 root 用户 `appuser`），运行 FastAPI Web 平台、定时调度器、MiWear BLE V2 加密协议栈、CLI 与标准 **stdio MCP Server**；另包含用于提取小米手环密钥的 [`Dockerfile.token_extractor`](docker_agent/Dockerfile.token_extractor)。
+- **`docker_agent/`**：Docker 容器（`person-evoke:latest`，非 root 用户 `appuser`），模块化包结构如下：
+  - **`evoke/`**：核心应用包（`config.py`、`db.py`、`state.py`、`bridge_client.py`、`app.py`、`cli.py`、`mcp_server.py`），以及按职责拆分的子包：`miwear/`（MiWear BLE V2 加密与协议栈）、`schemas/`（Pydantic 请求模型）、`services/`（领域服务与 `APScheduler` 调度器）、`routers/`（FastAPI 分域路由）。根目录 `web_app.py`、`cli.py`、`mcp_server.py`、`bridge_client.py`、`miwear_v2.py` 保留兼容入口。
+  - **`static/`**：零构建模块化前端（`index.html`、`css/{tokens,layout,components}.css`、`js/{store,api,charts,sse,main}.js`、`js/views/*.js`），集成构建时预置的 `Chart.js` v4（本地 SVG 回退）。
+  - **`tests/`**：基于 `pytest` + `TestClient` 的隔离单元测试与 API 集成测试。
+  - **开源技术栈替换**：使用 `pydantic-settings`、`httpx`、`icalendar`（RFC 5545 解析）、`apscheduler`（`AsyncIOScheduler`）、`sse-starlette`、`typer`、`Chart.js`、`pytest` 替代原有手写实现。
+  - 另包含用于提取小米手环密钥的 [`Dockerfile.token_extractor`](docker_agent/Dockerfile.token_extractor)。
 - **`band_rpk/`**：小米手环 Vela 小程序（`.rpk`）源码与打包脚本 [`build_rpk.sh`](band_rpk/build_rpk.sh)。
+- **`docker-compose.yml`**：可选的 Compose 编排文件（对应 `start.sh` 中的容器运行参数）。
 - **`.env.example`**：敏感凭据与运行时环境变量模板（实际配置保存在本地 `.env`，已加入 `.gitignore`）。
 
 ---
@@ -67,6 +76,20 @@ docker run --rm --add-host=host.docker.internal:host-gateway \
 停止服务：
 ```bash
 ./stop.sh
+```
+
+也可以仅通过 Docker Compose 管理 Web 容器（宿主机仍需先由 `./start.sh` 启动 `host_ble_bridge`）：
+```bash
+docker compose up -d --build
+```
+
+---
+
+## 测试与自检
+在容器内运行完整 `pytest` 单元测试与 API 测试（测试使用独立临时数据库，不会修改 `data/evoke.db`）：
+```bash
+docker run --rm --entrypoint pytest person-evoke:latest -v tests/
+docker run --rm --entrypoint python3 person-evoke:latest -m evoke.miwear.selftest
 ```
 
 ---

@@ -25,5 +25,8 @@ band_rpk/dist/
 .venv/
 __pycache__/
 *.pyc
+*.egg-info/
+.pytest_cache/
+docker_agent/static/vendor/
 node_modules/
 .DS_Store
