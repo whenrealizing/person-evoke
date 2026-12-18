@@ -1,6 +1,7 @@
 import { taskDay } from "./day.js";
 import {
   api,
+  ingest,
   closeModal,
   escapeHtml,
   fmtMinutesCountdown,
@@ -404,16 +405,13 @@ export function applyTemplate(name) {
 export async function submitUnifiedBatchImport(btn, hooks = {}) {
   await withBtn(btn, "导入中...", async () => {
     try {
-      const d = await api("/api/schedule/batch", {
-        method: "POST",
-        body: JSON.stringify({
-          content: document.getElementById("sched-batch-text").value,
-          replace_existing: document.getElementById("sched-batch-replace").checked,
-          sync_calendar: document.getElementById("sched-batch-cal").checked,
-          sync_alarm: document.getElementById("sched-batch-alarm").checked,
-          push_notify: true,
-          vibrate: false,
-        }),
+      const d = await ingest("schedule", {
+        content: document.getElementById("sched-batch-text").value,
+        replace_existing: document.getElementById("sched-batch-replace").checked,
+        sync_calendar: document.getElementById("sched-batch-cal").checked,
+        sync_alarm: document.getElementById("sched-batch-alarm").checked,
+        push_notify: true,
+        vibrate: false,
       });
       closeModal("modal-schedule-import");
       showToast(`已导入 ${d.imported} 条日程`, "ok");
@@ -438,10 +436,7 @@ export async function submitIcsImport(btn, hooks = {}) {
   if (!content) return showToast("请先选择或粘贴 .ics 内容", "err");
   await withBtn(btn, "导入中...", async () => {
     try {
-      const d = await api("/api/calendar/import-ics", {
-        method: "POST",
-        body: JSON.stringify({ content, sync_to_band: document.getElementById("ics-sync-band").checked }),
-      });
+      const d = await ingest("calendar", { content, sync_to_band: document.getElementById("ics-sync-band").checked });
       closeModal("modal-schedule-import");
       document.getElementById("ics-content").value = "";
       showToast(`成功导入 ${d.imported} 条日历事件`, "ok");

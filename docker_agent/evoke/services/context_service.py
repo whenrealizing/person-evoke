@@ -7,11 +7,14 @@ import sqlite3
 import urllib.parse
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from evoke.services.activity_metrics import mac_totals
 from evoke.services.activity_storage import day_bounds, cached_segments, save_segments
 from evoke.db import db, is_ios_system_noise, purge_noisy_apple_telemetry
-from evoke.services.activity_labels import LISTENING_IDS, identify_activity
+from evoke.services.activity_labels import LISTENING_IDS, identify_activity, page_matches
 from evoke.services.band_manager import band_manager
-from evoke.services.health_service import get_health_overview, upsert_device_row
+from evoke.services.health_service import get_health_overview
+from evoke.schemas.context import IngestEventItem
+from evoke.services.telemetry_storage import upsert_device_row, write_event
 from evoke.services.study_service import format_focus_session
 from evoke.state import app_state
 from evoke.utils import normalize_mac, now_dt, now_str
@@ -115,10 +118,10 @@ def classify_mac_app(
     tab_hay = f"{tab_url} {tab_title}".lower().strip()
     if tab_hay:
         url_bl = [x.strip().lower() for x in str(cfg.get("distraction_url_blacklist", "")).split(",") if x.strip()]
-        if any(kw in tab_hay for kw in url_bl):
+        if any(page_matches(kw, host, tab_hay) for kw in url_bl):
             return "distraction", label
         url_wl = [x.strip().lower() for x in str(cfg.get("focus_url_whitelist", "")).split(",") if x.strip()]
-        if any(kw in tab_hay for kw in url_wl):
+        if any(page_matches(kw, host, tab_hay) for kw in url_wl):
             return "focus", label
 
     app_low = (app_name or "").strip().lower()
@@ -285,41 +288,12 @@ def ingest_apple_shared_data(conn: sqlite3.Connection, shared: Dict[str, Any]) -
         cat, label = classify_mac_app(short_name, bundle_id, cfg, tab_url=f"https://{domain}" if domain else "")
         src_tag = str(item.get("source") or "knowledge_c")
         ev_id = f"st_{src_tag}_{dev_id}_{first_at}_{app_token}"
-        cur = conn.execute(
-            """
-            INSERT INTO telemetry_events (
-                event_id, device_id, source, event_type, app_name, bundle_id,
-                detail, category, location_label, started_at, ended_at, duration_sec, payload_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(event_id) DO UPDATE SET
-                app_name = excluded.app_name,
-                category = excluded.category,
-                ended_at = excluded.ended_at,
-                duration_sec = excluded.duration_sec,
-                payload_json = excluded.payload_json
-            WHERE telemetry_events.app_name != excluded.app_name
-               OR telemetry_events.category != excluded.category
-               OR telemetry_events.ended_at != excluded.ended_at
-               OR telemetry_events.duration_sec != excluded.duration_sec
-               OR telemetry_events.payload_json != excluded.payload_json
-            """,
-            (
-                ev_id,
-                dev_id,
-                f"apple_{src_tag}",
-                "app_usage",
-                label or app_token,
-                bundle_id,
-                f"Screen Time ({round(dur_sec / 60, 1)}m)",
-                cat,
-                "",
-                first_at,
-                last_at,
-                dur_sec,
-                json.dumps(item, ensure_ascii=False),
-            ),
+        event = IngestEventItem(
+            event_id=ev_id, device_id=dev_id, source=f"apple_{src_tag}", event_type="app_usage",
+            app_name=label or app_token, bundle_id=bundle_id, detail=f"Screen Time ({round(dur_sec / 60, 1)}m)",
+            category=cat, started_at=first_at, ended_at=last_at, duration_sec=dur_sec, payload=item,
         )
-        if cur.rowcount > 0:
+        if write_event(conn, event, conflict="refresh_usage"):
             inserted += 1
 
     for dev in list(shared.get("rmadmin_devices") or []) + list(shared.get("biome_devices") or []):
@@ -342,7 +316,6 @@ def ingest_apple_shared_data(conn: sqlite3.Connection, shared: Dict[str, Any]) -
             last_seen_at=last_ev_at,
             meta={"apple_device_id": raw_dev, "model": dev.get("model", "")},
         )
-    conn.commit()
     return inserted
 
 
@@ -1239,11 +1212,7 @@ def build_current_context(conn: sqlite3.Connection) -> Dict[str, Any]:
     else:
         presence = {**presence, "active_devices": active_device_ids}
 
-    aa_rows = conn.execute(
-        "SELECT category, SUM(duration_sec) AS secs FROM mac_activity_history WHERE created_at >= ? AND created_at < ? GROUP BY category",
-        day_bounds(today_prefix),
-    ).fetchall()
-    aa_map = {r["category"]: int(r["secs"] or 0) for r in aa_rows}
+    totals = mac_totals(conn, today_prefix)
     idle_row = conn.execute(
         "SELECT SUM(duration_sec) AS secs FROM telemetry_events WHERE started_at >= ? AND started_at < ? AND event_type IN ('idle', 'screen_lock')",
         day_bounds(today_prefix),
@@ -1292,9 +1261,9 @@ def build_current_context(conn: sqlite3.Connection) -> Dict[str, Any]:
         },
         "devices": devices_out,
         "today_totals": {
-            "focus_minutes": round(aa_map.get("focus", 0) / 60, 1),
-            "distraction_minutes": round(aa_map.get("distraction", 0) / 60, 1),
-            "neutral_minutes": round(aa_map.get("neutral", 0) / 60, 1),
+            "focus_minutes": totals.focus,
+            "distraction_minutes": totals.distraction,
+            "neutral_minutes": totals.neutral,
             "idle_minutes": round(idle_secs / 60, 1),
         },
     }

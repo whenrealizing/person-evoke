@@ -27,25 +27,26 @@ export function patternView(d) {
   const enough = top && top.days >= 3 && top.observed >= 5;
   const samples = d.series.filter(r=>r.screen_minutes).length;
   return `<div class="ov-pair">
-    <section class="card"><h2>连续专注与打断</h2>
+    <section class="card"><h2>连续使用与切换</h2>
     <div class="ov-metrics"><div><small>最长连续</small><strong>${best ? elapsed(best.seconds) : "—"}</strong></div>
-      <div><small>打断</small><strong>${best ? cuts.length+" 次" : "—"}</strong></div>
-      <div><small>恢复中位数</small><strong>${elapsed(p.median_seconds)}</strong></div></div>
+      <div><small>切到分心类</small><strong>${best ? cuts.length+" 次" : "—"}</strong></div>
+      <div><small>返回中位数</small><strong>${elapsed(p.median_seconds)}</strong></div></div>
+    ${d.screen.screen_minutes ? `<p>前台应用或站点切换 ${p.switches} 次，其中短暂切出又返回 ${p.quick_returns} 次。切换本身不代表分心。</p>` : ""}
     ${best ? `<p>${hhmm(best.start)}–${hhmm(best.end)} 最长，主要使用${esc(best.activity)}。</p>` : "<p>暂无连续满 5 分钟的学习或创作记录。</p>"}
-    ${blocks.length ? `<details><summary>查看 ${blocks.length} 段专注</summary>${blocks.map(b=>`<div class="ov-use"><span>${hhmm(b.start)}–${hhmm(b.end)}　${esc(b.activity)}</span><b>${elapsed(b.seconds)}</b></div>`).join("")}</details>` : ""}
-    ${cuts.length ? `<details open><summary>打断后有 ${p.recovered} 次观察到恢复</summary>${cuts.map(c=>`<div class="ov-use"><span>${hhmm(c.at)}　${esc(c.from)} → ${esc(c.to)}</span><b>${c.recovery_seconds == null ? "未确认返回" : elapsed(c.recovery_seconds)+"后返回"}</b></div>`).join("")}</details>` : ""}
-    <details><summary>如何识别专注和恢复</summary><p>学习或创作类应用连续累计 5 分钟算一段。允许 15 秒采样间隔，空白时间不计入。紧接着切到分心类应用满 30 秒记一次打断。30 分钟内回到学习或创作类应用并持续 2 分钟，计算从切出到返回的时间。中途缺测超过 1 分钟或未确认返回的记录不计入中位数。仅根据前台活动估算。</p></details></section>
+    ${blocks.length ? `<details><summary>查看 ${blocks.length} 段连续使用</summary>${blocks.map(b=>`<div class="ov-use"><span>${hhmm(b.start)}–${hhmm(b.end)}　${esc(b.activity)}${b.detour_seconds ? "（已扣除往返 "+elapsed(b.detour_seconds)+"）" : ""}</span><b>${elapsed(b.seconds)}</b></div>`).join("")}</details>` : ""}
+    ${cuts.length ? `<details open><summary>切出后有 ${p.recovered} 次观察到返回</summary>${cuts.map(c=>`<div class="ov-use"><span>${hhmm(c.at)}　${esc(c.from)} → ${esc(c.to)}</span><b>${c.recovery_seconds == null ? "未确认返回" : elapsed(c.recovery_seconds)+"后返回"}</b></div>`).join("")}</details>` : ""}
+    <details><summary>如何统计切换与返回</summary><p>学习或创作类应用连续累计 5 分钟算一段。允许 15 秒采样间隔，空白时间不计入。每段允许一次切到用途未定的工具并在 60 秒内返回原应用，扣除切出时间。紧接着切到分心类应用满 30 秒记一次切出。30 分钟内回到学习或创作类应用并持续 2 分钟，计算从切出到返回的时间。中途缺测超过 1 分钟或未确认返回的记录不计入中位数。切换只统计相隔不超过 15 秒的不同前台应用或站点，排除多应用并行。切到另一应用或站点，累计使用不超过 60 秒就直接返回，记一次短暂往返。</p></details></section>
     <section class="card"><div class="ov-heading"><h2>适合工作的时段</h2><small>近 ${d.series.length} 天 · 有记录 ${samples} 天</small></div>
-    <p>${!top ? "暂无完整小时内的连续专注记录。" : enough ? "优先试试 "+hour(top.hour)+"–"+hour(top.hour+1)+" 安排重点任务。" : "目前只展示出现过的专注时段，样本不足以确定最佳时间。"}</p>
+    <p>${!top ? "暂无完整小时内的连续学习或创作记录。" : enough ? "优先试试 "+hour(top.hour)+"–"+hour(top.hour+1)+" 安排重点任务。" : "目前只展示出现过的专注时段，样本不足以确定最佳时间。"}</p>
     ${d.best_hours.map(h=>`<div class="ov-hour-rank"><div class="ov-heading"><b>${hour(h.hour)}–${hour(h.hour+1)}</b><small>${h.days}/${h.observed} 天 · 日均 ${elapsed(h.mean_seconds)}</small></div>
     <div class="ov-track"><i style="background:var(--ok);width:${h.mean_seconds/36}%"></i></div></div>`).join("")}
-    <details><summary>如何比较时段</summary><p>按出现连续专注的天数排序，同频时看日均专注时长。分母为有屏幕记录且该小时已结束的天数，部分同步会影响结果。至少有 5 天记录、同一时段出现 3 天才推荐。使用时长无法直接衡量产出。</p></details>
+    <details><summary>如何比较时段</summary><p>按出现连续学习或创作的天数排序，同频时看日均专注时长。分母为该小时已结束且该小时有前台记录的天数，部分同步会影响结果。至少有 5 天记录、同一时段出现 3 天才推荐。使用时长无法直接衡量产出。</p></details>
     </section></div>`;
 }
 
 const plans = {
   bed_social: ["睡前提前 15 分钟停刷社交平台", "睡前一小时社交浏览时长", "按醒来日期统计，需有睡眠和睡前屏幕记录。并行使用单列。"],
-  longest: ["每天留一段 25 分钟的单任务时间", "每天最长连续专注时长", "仅统计有至少 30 分钟前台记录的日期。"],
+  longest: ["每天留一段 25 分钟的单任务时间", "每天最长连续学习或创作时长", "仅统计有至少 30 分钟前台记录的日期。"],
 };
 
 export function experimentsView(reports) {

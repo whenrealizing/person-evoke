@@ -30,6 +30,14 @@ export async function api(url, opts = {}) {
   return data;
 }
 
+export async function ingest(kind, fields = {}) {
+  const result = await api("/api/ingest", {
+    method: "POST",
+    body: JSON.stringify({ ...fields, kind }),
+  });
+  return result.data;
+}
+
 export function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => (
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]

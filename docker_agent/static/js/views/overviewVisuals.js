@@ -27,7 +27,7 @@ function dial(rate) {
     <g stroke="#9cdedb" opacity=".45">${ticks}</g>
     <circle cx="80" cy="80" r="63" fill="none" stroke="#ffffff15" stroke-width="10"/>
     ${rate ? `<circle class="ov-arc" cx="80" cy="80" r="63" fill="none" stroke="url(#ov-mint)" transform="rotate(-90 80 80)" stroke-width="10" stroke-linecap="round" pathLength="100" stroke-dasharray="${rate} 100"/>` : ""}
-    </svg><div><strong>${rate==null?"—":rate+"<em>%</em>"}</strong><span>专注率</span></div></div>`;
+    </svg><div><strong>${rate==null?"—":rate+"<em>%</em>"}</strong><span>学习与创作占比</span></div></div>`;
 }
 
 export function summary(d) {
@@ -35,10 +35,10 @@ export function summary(d) {
   const values=[
     ["moon","主睡眠",compact(r.sleep_minutes),d.bed_at ? d.bed_at.slice(11,16)+" – "+d.wakeup_at.slice(11,16) : "暂无睡眠记录","#bab2ff"],
     ["screen","屏幕使用",compact(s.screen_minutes||null),s.screen_minutes ? "已扣除多端重叠" : "暂无记录","#83caff"],
-    ["bolt","最长专注",compact(d.patterns.longest_seconds/60||null),d.patterns.blocks.length ? "共 "+d.patterns.blocks.length+" 段" : "暂无连续记录","#74e3c0"],
+    ["bolt","最长连续",compact(d.patterns.longest_seconds/60||null),d.patterns.blocks.length ? "共 "+d.patterns.blocks.length+" 段" : "暂无连续记录","#74e3c0"],
     ["walk","步数",r.steps_recorded?r.steps.toLocaleString():"—",r.workout_minutes?"运动 "+r.workout_minutes+" 分钟":"暂无运动记录","#ffc082"],
   ];
-  return `<div class="ov-hero">${dial(s.focus_ratio_percent)}<div class="ov-vitals">${values.map(([symbol,label,value,info,color])=>`
+  return `<div class="ov-hero">${dial(s.foreground_share_percent)}<div class="ov-vitals">${values.map(([symbol,label,value,info,color])=>`
     <div style="--ink:${color}"><span>${icon(symbol)}${label}</span><strong>${value}</strong><small>${info}</small></div>`).join("")}</div></div>`;
 }
 

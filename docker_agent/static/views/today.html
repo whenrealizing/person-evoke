@@ -108,10 +108,15 @@
                 </div>
               </div>
 
+              <div class="live-screen" id="live-screen" role="status">
+                <span>电脑此刻</span>
+                <strong id="live-screen-app">正在读取…</strong>
+                <span id="live-screen-title"></span>
+              </div>
               <div id="focus-idle-pane" class="col" style="gap: 12px;">
 
                 <div id="detected-activities" class="activity-totals"></div>
-                <input type="hidden" id="focus-title" value="深度专注学习" placeholder="此刻准备产出什么？" />
+                <input type="hidden" id="focus-title" value="深度专注类" placeholder="此刻准备产出什么？" />
                 <details id="manual-focus">
                   <summary>手动计时</summary>
                   <div class="launch-controls">
@@ -217,7 +222,7 @@
 
               <a class="wb-mini-link" href="/insights/screen" onclick="event.preventDefault(); switchTab('insights', 'screen');">
                 <div class="col" style="gap: 3px; min-width: 0; flex: 1;">
-                  <span class="card-sub">Mac 屏幕专注</span>
+                  <span class="card-sub">Mac 专注类占比</span>
                   <strong style="font-size: 15px; color: var(--ok);" id="m-focus-ratio">—</strong>
                   <span class="card-sub" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                     <span id="home-mac-app">检测中...</span> · <span id="home-mac-cat">neutral</span>

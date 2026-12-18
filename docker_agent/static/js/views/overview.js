@@ -38,7 +38,7 @@ function windowsView(w) {
 function historyRows(series) {
   const rows = series.slice().reverse();
   const hasData = r=>r.screen_minutes || r.sleep_minutes != null;
-  const row = r=>`<button class="ov-history" data-date="${r.date}"><span>${r.date.slice(5)}</span><span>${r.sleep_minutes == null ? "—" : (r.sleep_minutes/60).toFixed(1)+"h"}</span><span>${r.screen_minutes ? Math.round(r.longest_seconds/60)+"m" : "—"}</span><span>${r.screen_minutes ? Math.round(r.distraction_minutes)+"m" : "—"}</span><span>${r.focus_ratio_percent == null ? "—" : r.focus_ratio_percent+"%"}</span></button>`;
+  const row = r=>`<button class="ov-history" data-date="${r.date}"><span>${r.date.slice(5)}</span><span>${r.sleep_minutes == null ? "—" : (r.sleep_minutes/60).toFixed(1)+"h"}</span><span>${r.screen_minutes ? Math.round(r.longest_seconds/60)+"m" : "—"}</span><span>${r.screen_minutes ? Math.round(r.distraction_minutes)+"m" : "—"}</span><span>${r.foreground_share_percent == null ? "—" : r.foreground_share_percent+"%"}</span></button>`;
   const missing = rows.filter(r=>!hasData(r));
   return rows.filter(hasData).map(row).join("") + (missing.length
     ? `<details><summary>${missing.length} 天没有屏幕或睡眠记录</summary>${missing.map(row).join("")}</details>` : "");
@@ -52,6 +52,7 @@ function render(d) {
   const today = d.date === todayDateStr();
   root.innerHTML = `<section class="ov-summary">
     ${summary(d)}
+    ${s.classified_percent == null ? "" : `<p class="ov-coverage">前台时长中，${s.classified_percent}% 可归入学习、创作或分心类。用途未定 ${duration(s.neutral_minutes)}，多类并行 ${duration(s.mixed_minutes)}。应用类别无法说明你当时有多专心。</p>`}
     ${coachPanel(d,today)}
     </section>
     <div class="ov-main">
@@ -68,11 +69,11 @@ function render(d) {
     <div data-page="history">
     <section class="card"><div class="ov-heading"><h2>每日对照</h2><div class="seg-group">${[7,30].map(n=>`<button class="seg-btn ${days===n?"active amber":""}" data-days="${n}">近 ${n} 天</button>`).join("")}</div></div>
     <p>屏幕有记录 ${observed.length} 天 · 睡眠与屏幕都有记录 ${paired.length} 天${paired.length < 7 ? "，暂不判断长期规律" : ""}</p>
-    <div class="ov-history"><b>日期</b><b>睡眠</b><b>最长连续</b><b>分心类</b><b>专注率</b></div>
+    <div class="ov-history"><b>日期</b><b>睡眠</b><b>最长连续</b><b>分心类</b><b>专注类占比</b></div>
     ${historyRows(d.series)}</section></div>
     <details class="ov-method"><summary>数据来源与统计方式</summary>
     <p>学习与创作类 ${duration(s.focus_minutes)} · 分心类 ${duration(s.distraction_minutes)} · 并行 ${duration(s.mixed_minutes)} · 手动计时另计 ${duration(d.series.at(-1).core_focus_minutes)}</p>
-    <p>专注率为学习与创作占学习、创作和分心总时长的比例。多端重叠只计一次，不同类别并行和中性应用不参与专注率计算。条形长度表示各项占该时段屏幕使用的比例。应用名称来自前台记录，无法确定具体用途。</p></details>`;
+    <p>学习与创作占比以全部前台时长为分母，包括用途未定和并行时段。多端重叠只计一次。条形长度表示各项占该时段屏幕使用的比例。应用名称来自前台记录，无法确定具体用途。</p></details>`;
   function switchView(key) {
     view = key;
     root.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===key)));

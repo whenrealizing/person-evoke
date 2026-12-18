@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarizeDay, taskDay, selectPlan, renderScreenActivity } from "../static/js/views/day.js";
+import { summarizeDay, taskDay, selectPlan, liveScreen, renderScreenActivity } from "../static/js/views/day.js";
 
 const date = "2026-12-18";
 const at = h => date + " " + h + ":00";
@@ -59,4 +59,16 @@ test("old activity stays in history and manual focus follows the displayed plan"
   renderScreenActivity(wb, local("18:00"));
   assert.equal(nodes["focus-title"].value, "英语");
   assert.equal(nodes["activity-when"].textContent, "距计划开始");
+});
+
+test("live screen uses the latest title and clears private or stale details", () => {
+  const now = local("17:17").getTime();
+  const cur = {app_name:"Chrome", display_label:"Chrome · example.com", updated_at:at("17:17"),
+    tab_title:"行情", window_title:"浏览器", tab_url:"https://example.com/private"};
+  assert.deepEqual(liveScreen(cur, now), ["Chrome · example.com", "行情"]);
+  assert.deepEqual(liveScreen({...cur,tab_title:""}, now), ["Chrome · example.com", "浏览器"]);
+  assert.deepEqual(liveScreen({...cur,status:"idle"}, now), ["电脑空闲", ""]);
+  assert.deepEqual(liveScreen({...cur,screen_locked:true}, now), ["已锁屏", ""]);
+  assert.deepEqual(liveScreen(cur, now+46000), ["等待电脑更新", ""]);
+  assert.deepEqual(liveScreen({}, now), ["等待电脑更新", ""]);
 });

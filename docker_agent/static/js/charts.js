@@ -162,7 +162,7 @@ export function renderSleepFocusChart(series) {
   const labels = rows.map((r) => (r.date || "").slice(5));
   const sleepHrs = rows.map((r) => (r.sleep_minutes != null ? Number((r.sleep_minutes / 60).toFixed(1)) : null));
   const focusMins = rows.map((r) => r.screen_minutes ? Number((r.study_minutes + r.build_minutes).toFixed(1)) : null);
-  const focusRatio = rows.map((r) => (r.focus_ratio_percent != null ? Number(r.focus_ratio_percent) : null));
+  const focusRatio = rows.map((r) => (r.foreground_share_percent != null ? Number(r.foreground_share_percent) : null));
 
   if (typeof window.Chart === "function") {
     if (state.sleepFocusChart) {
@@ -198,7 +198,7 @@ export function renderSleepFocusChart(series) {
           },
           {
             type: "line",
-            label: "专注率 (%)",
+            label: "学习与创作占比 (%)",
             data: focusRatio,
             yAxisID: "yRatio",
             borderColor: "#38bdf8",

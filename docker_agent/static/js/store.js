@@ -18,7 +18,7 @@ export const MODE_TEXT = {
 
 export const STRICT_TEXT = { gentle: "温和", normal: "标准", strict: "严格" };
 export const TASK_STATUS_TEXT = { pending: "待完成", active: "专注中", overdue: "已逾期", completed: "已完成" };
-export const CAT_TEXT = { focus: "专注学习", distraction: "摸鱼娱乐", neutral: "中性工具" };
+export const CAT_TEXT = { focus: "专注类", distraction: "分心类", neutral: "用途未定" };
 export const CAT_CHIP = { focus: "ok", distraction: "err", neutral: "" };
 
 export const EV_LABELS = {

@@ -88,39 +88,49 @@ def notify_macos(title: str, message: str, sound: str = "Glass") -> Dict[str, An
 _FRONTMOST_SCRIPT = """
 ObjC.import("AppKit");
 const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
-JSON.stringify([ObjC.unwrap(app.localizedName), ObjC.unwrap(app.bundleIdentifier), app.processIdentifier]);
+let title = "";
+try {
+    ObjC.import("CoreGraphics");
+    // On-screen, non-desktop windows in front-to-back order. No screenshot.
+    const windows = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0));
+    const front = ObjC.deepUnwrap(windows).find(w =>
+        w.kCGWindowOwnerPID === app.processIdentifier && w.kCGWindowLayer === 0);
+    if (front) title = front.kCGWindowName || "";
+} catch (_) {}
+JSON.stringify([ObjC.unwrap(app.localizedName), ObjC.unwrap(app.bundleIdentifier), app.processIdentifier, title]);
 """
 
 
-def _frontmost_app() -> Tuple[str, str, int]:
+def _frontmost_app() -> Tuple[str, str, int, str]:
     result = subprocess.run(
         ["/usr/bin/osascript", "-l", "JavaScript", "-e", _FRONTMOST_SCRIPT],
         capture_output=True, text=True, timeout=1.0, check=True,
     )
-    name, bundle, pid = json.loads(result.stdout)
+    name, bundle, pid, title = json.loads(result.stdout)
     if not isinstance(name, str) or not name or not isinstance(pid, int) or pid <= 0:
         raise ValueError("no_foreground_app")
-    return name, str(bundle or ""), pid
+    return name, str(bundle or ""), pid, str(title or "").strip()[:160]
 
 
 def get_macos_active_window() -> Dict[str, Any]:
     if sys.platform != "darwin":
         return {"ok": False, "error": "unsupported_platform"}
     try:
-        name, bundle, pid = _frontmost_app()
+        name, bundle, pid, window_title = _frontmost_app()
         tab_title, tab_url = "", ""
         if name in _CHROMIUM_BROWSERS or name == "Safari":
             tab_title, tab_url = get_macos_browser_tab(name)
             # Browser scripting can take long enough for the user to switch.
             current = _frontmost_app()
             if current[2] != pid:
-                name, bundle, pid = current
+                name, bundle, pid, window_title = current
                 tab_title, tab_url = "", ""
         return {
             "ok": True,
             "app_name": name,
             "bundle_id": bundle,
             "pid": pid,
+            "window_title": window_title,
             "tab_title": tab_title,
             "tab_url": tab_url,
         }

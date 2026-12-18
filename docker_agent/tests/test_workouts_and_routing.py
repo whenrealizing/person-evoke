@@ -26,8 +26,9 @@ def test_spa_deep_link_routes_serve_index(client: TestClient) -> None:
 
 def test_workouts_crud_and_review_bundle(client: TestClient) -> None:
     create_resp = client.post(
-        "/api/health/workouts",
+        "/api/ingest",
         json={
+            "kind": "workout",
             "sport_type": "running",
             "title": "傍晚慢跑",
             "duration_min": 35,
@@ -40,7 +41,7 @@ def test_workouts_crud_and_review_bundle(client: TestClient) -> None:
         },
     )
     assert create_resp.status_code == 200
-    w = create_resp.json()["workout"]
+    w = create_resp.json()["data"]["workout"]
     assert w["title"] == "傍晚慢跑"
     assert w["duration_min"] == 35
     wid = w["id"]

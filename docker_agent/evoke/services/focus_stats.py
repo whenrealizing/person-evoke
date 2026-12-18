@@ -3,7 +3,7 @@ import datetime as dt
 from collections import Counter, defaultdict
 from typing import Any, Dict, List
 
-from evoke.services.activity_labels import describe_activity, identify_activity
+from evoke.services.activity_labels import describe_activity, identify_activity, page_matches
 from evoke.services.context_service import load_device_map, parse_ts_safe
 from evoke.services import screen_activity
 
@@ -28,13 +28,17 @@ def classify_activity_bucket(
     if cat == "distraction":
         return "distraction"
 
-    hay = f"{app_name} {detail}".lower()
-    build_kws = _parse_kw_list(cfg.get("build_app_keywords")) + _parse_kw_list(cfg.get("build_url_keywords"))
-    if any(k in hay for k in build_kws):
-        return "build_output"
+    # App rules should not match words in a page title (e.g. "Code" in LeetCode).
+    app, _, host = (app_name or "").lower().partition(" · ")
+    page = f"{app_name} {detail}".lower()
 
-    study_kws = _parse_kw_list(cfg.get("study_app_keywords")) + _parse_kw_list(cfg.get("study_url_keywords"))
-    if any(k in hay for k in study_kws):
+    def matches(group):
+        return (any(k in app for k in _parse_kw_list(cfg.get(f"{group}_app_keywords")))
+                or any(page_matches(k, host, page) for k in _parse_kw_list(cfg.get(f"{group}_url_keywords"))))
+
+    if matches("build"):
+        return "build_output"
+    if matches("study"):
         return "study_input"
 
     if cat == "focus":
@@ -131,8 +135,11 @@ def summarize(spans):
 
     focus = totals["build_output"] + totals["study_input"]
     tracked = focus + totals["distraction"]
+    screen = sum(totals.values())
     return {
-        "screen_minutes": round(sum(totals.values()) / 60, 1),
+        "screen_minutes": round(screen / 60, 1),
+        "foreground_share_percent": round(100 * focus / screen) if screen else None,
+        "classified_percent": round(100 * tracked / screen) if screen else None,
         "focus_minutes": round(focus / 60, 1),
         "build_minutes": round(totals["build_output"] / 60, 1),
         "study_minutes": round(totals["study_input"] / 60, 1),

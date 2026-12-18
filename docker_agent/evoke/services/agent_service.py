@@ -10,7 +10,9 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from evoke.config import RPK_APP_ID, get_settings
-from evoke.services.activity_storage import day_bounds
+from evoke.schemas.ingestion import Weather
+from evoke.services import ingestion
+from evoke.services.activity_metrics import mac_totals
 from evoke.db import db
 from evoke.schemas.agent import SceneApplyReq
 from evoke.schemas.study import FocusStartReq, FocusStopReq
@@ -27,7 +29,6 @@ from evoke.services.study_service import (
     stop_study_focus,
     sync_rpk_state_bg,
 )
-from evoke.services.weather_service import sync_weather_to_band
 from evoke.state import app_state, event_bus
 from evoke.utils import now_dt, now_str, parse_hhmm
 
@@ -46,16 +47,9 @@ def build_briefing_data(conn: sqlite3.Connection) -> Dict[str, Any]:
         "SELECT * FROM calendar_events WHERE enabled = 1 AND end_time >= ? ORDER BY start_time ASC LIMIT 5",
         (now.strftime("%Y-%m-%d %H:%M"),),
     ).fetchall()
-    act_rows = conn.execute(
-        "SELECT category, SUM(duration_sec) AS secs FROM mac_activity_history WHERE created_at >= ? AND created_at < ? GROUP BY category",
-        day_bounds(today_prefix),
-    ).fetchall()
-    cat_sec = {r["category"]: int(r["secs"] or 0) for r in act_rows}
-    focus_min = round(cat_sec.get("focus", 0) / 60, 1)
-    distract_min = round(cat_sec.get("distraction", 0) / 60, 1)
-    neutral_min = round(cat_sec.get("neutral", 0) / 60, 1)
-    tracked_min = focus_min + distract_min
-    focus_ratio = round((focus_min / tracked_min) * 100) if tracked_min > 0 else None
+    totals = mac_totals(conn, today_prefix)
+    focus_ratio = totals.ratio
+    share = totals.foreground_share
 
     snap_d = dict(snap) if snap else {}
     health_ov = get_health_overview(conn, days=7, limit=40)
@@ -77,8 +71,10 @@ def build_briefing_data(conn: sqlite3.Connection) -> Dict[str, Any]:
         tips.append(f"当前待办 {len(pending_tasks)} 项，推荐开启专注监督防走神。")
     if bat is not None and not snap_d.get("charging") and bat <= int(cfg.get("battery_low_threshold", 20)):
         tips.append(f"手环电量仅剩 {bat}%，请尽快充电。")
-    if tracked_min >= 10 and focus_ratio < 70:
-        tips.append(f"今日电脑专注率 {focus_ratio}%（摸鱼 {distract_min} 分钟），注意减少干扰应用。")
+    if totals.neutral > totals.tracked:
+        tips.append(f"电脑前台有 {totals.neutral} 分钟用途未定，无法据此判断专注程度。")
+    elif totals.tracked >= 10 and focus_ratio is not None and focus_ratio < 70:
+        tips.append(f"今日电脑分心类应用使用了 {totals.distraction} 分钟，可以回看是否影响了任务。")
     if next_ev:
         tips.append(f"下一日程：{next_ev['start_time'][11:16]} {next_ev['title']}")
     if not tips:
@@ -86,7 +82,7 @@ def build_briefing_data(conn: sqlite3.Connection) -> Dict[str, Any]:
 
     summary_line = (
         f"电量 {bat if bat is not None else '--'}% · 步数 {steps if steps is not None else '--'} · "
-        f"专注率 {str(focus_ratio) + '%' if focus_ratio is not None else '暂无数据'} · 待办 {len(pending_tasks)} 项"
+        f"专注类占比 {str(share) + '%' if share is not None else '暂无数据'} · 待办 {len(pending_tasks)} 项"
     )
     wb = compute_workbench_state(conn, today_prefix)
     return {
@@ -98,10 +94,11 @@ def build_briefing_data(conn: sqlite3.Connection) -> Dict[str, Any]:
         "spo2_percent": spo2_val,
         "stress_score": stress_val,
         "latest_sleep": latest_sleep,
-        "focus_minutes": focus_min,
-        "distraction_minutes": distract_min,
-        "neutral_minutes": neutral_min,
+        "focus_minutes": totals.focus,
+        "distraction_minutes": totals.distraction,
+        "neutral_minutes": totals.neutral,
         "focus_ratio_percent": focus_ratio,
+        "foreground_share_percent": share,
         "active_focus": format_focus_session(active_focus),
         "pending_tasks_count": len(pending_tasks),
         "overdue_tasks_count": overdue_count,
@@ -269,7 +266,7 @@ async def run_agent_command(raw_text: str) -> Dict[str, Any]:
     wm = re.search(r"(?:同步)?天气(?:\s+([^\s，。,.]+))?", text)
     if wm or "weather" in low:
         city = wm.group(1) if (wm and wm.group(1)) else None
-        res = await sync_weather_to_band(city=city, source="agent_cmd")
+        res = await ingestion.execute(Weather(city=city), origin="agent_cmd")
         w = res["weather"]
         return {
             "ok": True,
@@ -425,7 +422,7 @@ async def on_band_event(evt: Dict[str, Any]) -> None:
             auto = bool(db.get_monitor_config(conn).get("weather_auto_sync", True))
         now = now_dt()
         if auto and (app_state.last_weather_sync_at is None or (now - app_state.last_weather_sync_at).total_seconds() >= 900):
-            asyncio.create_task(sync_weather_to_band(source="band_weather_req"))
+            asyncio.create_task(ingestion.execute(Weather(), origin="band_weather_req"))
     elif etype == "rpk_installed":
         db.log_action("band_rpk", "installed", "ok", "band reported rpk install finished")
         event_bus.broadcast("rpk_installed", {"at": now_str()})

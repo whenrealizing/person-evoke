@@ -55,9 +55,22 @@ else
   launchctl bootout "gui/${UID_NUM}/com.personevoke.bridge" >/dev/null 2>&1 || true
   rm -f "$HOME/Library/LaunchAgents/com.personevoke.bridge.plist"
 
-  nohup env BRIDGE_TOKEN="$TOKEN" BRIDGE_PORT="$BRIDGE_PORT" "$DIR/host_ble_bridge/.venv/bin/python" "$DIR/host_ble_bridge/ble_bridge.py" \
-    </dev/null > "$DIR/.bridge.log" 2>&1 &
-  BRIDGE_PID=$!
+  # Run in a dedicated session so closing the launcher does not end BLE sampling.
+  BRIDGE_PID="$(BRIDGE_TOKEN="$TOKEN" BRIDGE_PORT="$BRIDGE_PORT" /usr/bin/python3 - "$DIR" <<'PYBRIDGE'
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(sys.argv[1])
+bridge = root / "host_ble_bridge"
+with (root / ".bridge.log").open("wb") as log:
+    proc = subprocess.Popen(
+        [str(bridge / ".venv/bin/python"), str(bridge / "ble_bridge.py")],
+        stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+    )
+print(proc.pid)
+PYBRIDGE
+)"
   echo "$BRIDGE_PID" > "$DIR/.bridge.pid"
   printf '%s' "$CUR_BRIDGE_SHA" > "$BRIDGE_SHA_FILE"
 

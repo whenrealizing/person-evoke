@@ -9,7 +9,7 @@
 
     <div class="mac-bar" style="border-color: {{ macBorder }}">
       <text class="mac-label">{{ macText }}</text>
-      <text class="ratio-text">专注 {{ ratio }}%</text>
+      <text class="ratio-text">专注类 {{ ratio }}</text>
     </div>
 
     <div class="timer-card" style="border-color: {{ cardBorder }}">
@@ -114,11 +114,11 @@ export default {
     title: "Person Evoke",
     scene: "daily",
     mode: "idle",
-    energy: 75,
+    energy: "—",
     stepHint: "",
     macApp: "等待同步",
     macCat: "neutral",
-    ratio: 100,
+    ratio: "—",
     bat: "--",
     weather: "",
     hintText: "准备就绪 · 轻触先做 8 分钟",
@@ -215,12 +215,12 @@ export default {
         if (typeof nextCheckin === "boolean") this.pending = nextCheckin
         if (nextMacApp !== undefined && nextMacApp !== null) this.macApp = String(nextMacApp)
         if (nextMacCat) this.macCat = String(nextMacCat)
-        if (typeof nextRatio === "number") this.ratio = nextRatio
+        if (typeof nextRatio === "number") this.ratio = nextRatio < 0 ? "—" : nextRatio + "%"
         if (nextBat !== undefined && nextBat !== null) this.bat = String(nextBat)
         if (nextWeather !== undefined && nextWeather !== null) this.weather = String(nextWeather)
         if (nextScene) this.scene = String(nextScene)
         if (nextMode) this.mode = String(nextMode)
-        if (typeof nextEnergy === "number") this.energy = nextEnergy
+        if (typeof nextEnergy === "number") this.energy = nextEnergy < 0 ? "—" : nextEnergy
         if (nextStep !== undefined && nextStep !== null) this.stepHint = String(nextStep)
 
         if (nextAlert && nextAlert.indexOf("8分钟完成") !== -1) {

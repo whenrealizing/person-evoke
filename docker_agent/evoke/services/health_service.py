@@ -8,48 +8,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from evoke.services.band_manager import band_manager
 from evoke.state import app_state
-from evoke.utils import normalize_mac, now_dt, now_str, parse_hhmm, ts_to_str
-
-
-def upsert_device_row(
-    conn: sqlite3.Connection,
-    device_id: str,
-    name: str,
-    device_type: str,
-    platform: str = "",
-    status: str = "online",
-    location_label: str = "",
-    router_mac: str = "",
-    battery_percent: Optional[int] = None,
-    last_seen_at: Optional[str] = None,
-    meta: Optional[Dict[str, Any]] = None,
-) -> None:
-    seen = now_str() if last_seen_at is None else str(last_seen_at)
-    norm_mac = normalize_mac(router_mac)
-    meta_str = json.dumps(meta or {}, ensure_ascii=False)
-    conn.execute(
-        """
-        INSERT INTO devices (
-            device_id, name, device_type, platform, status,
-            location_label, router_mac, battery_percent, last_seen_at, meta_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(device_id) DO UPDATE SET
-            name = CASE WHEN excluded.name != '' THEN excluded.name ELSE devices.name END,
-            device_type = CASE WHEN excluded.device_type != '' THEN excluded.device_type ELSE devices.device_type END,
-            platform = CASE WHEN excluded.platform != '' THEN excluded.platform ELSE devices.platform END,
-            status = excluded.status,
-            location_label = CASE WHEN excluded.location_label != '' THEN excluded.location_label ELSE devices.location_label END,
-            router_mac = CASE WHEN excluded.router_mac != '' THEN excluded.router_mac ELSE devices.router_mac END,
-            battery_percent = COALESCE(excluded.battery_percent, devices.battery_percent),
-            last_seen_at = CASE
-                WHEN excluded.last_seen_at = '' THEN devices.last_seen_at
-                WHEN devices.last_seen_at = '' OR excluded.last_seen_at > devices.last_seen_at THEN excluded.last_seen_at
-                ELSE devices.last_seen_at
-            END,
-            meta_json = CASE WHEN excluded.meta_json != '{}' THEN excluded.meta_json ELSE devices.meta_json END
-        """,
-        (device_id, name, device_type, platform, status, location_label, norm_mac, battery_percent, seen, meta_str),
-    )
+from evoke.schemas.context import IngestEventItem
+from evoke.services.telemetry_storage import upsert_device_row, write_event
+from evoke.utils import now_dt, now_str, parse_hhmm, ts_to_str
 
 
 def save_synced_health_data(conn: sqlite3.Connection, sync_res: Dict[str, Any]) -> Dict[str, Any]:
@@ -183,30 +144,12 @@ def save_synced_health_data(conn: sqlite3.Connection, sync_res: Dict[str, Any]) 
         if lat.get("sleep_total_min") is not None:
             parts.append(f"睡眠 {lat['sleep_total_min']}m")
         if parts:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO telemetry_events (
-                    event_id, device_id, source, event_type, app_name, bundle_id,
-                    detail, category, location_label, started_at, ended_at, duration_sec, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    f"band_hsync_{int(time.time())}",
-                    "band-mi9pro",
-                    "band_ble",
-                    "health",
-                    "手环体征文件同步",
-                    "",
-                    " · ".join(parts),
-                    "health",
-                    "",
-                    now_s,
-                    now_s,
-                    0,
-                    json.dumps({"metrics": len(rows_to_upsert), "sleep_sessions": sleep_saved, "latest": lat}, ensure_ascii=False),
-                ),
-            )
-    conn.commit()
+            write_event(conn, IngestEventItem(
+                event_id=f"band_hsync_{int(time.time())}", device_id="band-mi9pro", source="band_ble",
+                event_type="health", app_name="手环体征文件同步", category="health",
+                detail=" · ".join(parts), started_at=now_s,
+                payload={"metrics": len(rows_to_upsert), "sleep_sessions": sleep_saved, "latest": lat},
+            ))
     return {
         "metrics_saved": len(rows_to_upsert),
         "sleep_sessions_saved": sleep_saved,
@@ -341,55 +284,33 @@ def save_health_snapshot(
         """,
         (created_at, bat_pct, charging, steps, calories, hr, standing, spo2_val, stress_val, sleep_val),
     )
-    conn.commit()
     row = conn.execute("SELECT * FROM health_snapshots WHERE id = ?", (cur.lastrowid,)).fetchone()
     if row:
         snap_dict = dict(row)
-        try:
-            upsert_device_row(
-                conn,
-                device_id="band-mi9pro",
-                name="小米手环 9 Pro",
-                device_type="wearable",
-                platform="xiaomi_band",
-                status="online" if band_manager.connected else "offline",
-                battery_percent=bat_pct,
-                last_seen_at=created_at,
-                meta={
-                    "charging": bool(charging) if charging is not None else None,
-                    "steps": steps,
-                    "heart_rate_bpm": hr,
-                    "spo2_percent": spo2_val,
-                    "stress_score": stress_val,
-                    "sleep_minutes": sleep_val,
-                },
-            )
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO telemetry_events (
-                    event_id, device_id, source, event_type, app_name, bundle_id,
-                    detail, category, location_label, started_at, ended_at, duration_sec, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    f"band_snap_{snap_dict['id']}",
-                    "band-mi9pro",
-                    "band_ble",
-                    "health",
-                    "手环体征采集",
-                    "",
-                    f"步数 {steps if steps is not None else '--'} · 心率 {hr if hr is not None else '--'} bpm",
-                    "health",
-                    "",
-                    created_at,
-                    created_at,
-                    0,
-                    json.dumps(snap_dict, ensure_ascii=False),
-                ),
-            )
-            conn.commit()
-        except Exception:
-            pass
+        upsert_device_row(
+            conn,
+            device_id="band-mi9pro",
+            name="小米手环 9 Pro",
+            device_type="wearable",
+            platform="xiaomi_band",
+            status="online" if band_manager.connected else "offline",
+            battery_percent=bat_pct,
+            last_seen_at=created_at,
+            meta={
+                "charging": bool(charging) if charging is not None else None,
+                "steps": steps,
+                "heart_rate_bpm": hr,
+                "spo2_percent": spo2_val,
+                "stress_score": stress_val,
+                "sleep_minutes": sleep_val,
+            },
+        )
+        write_event(conn, IngestEventItem(
+            event_id=f"band_snap_{snap_dict['id']}", device_id="band-mi9pro", source="band_ble",
+            event_type="health", app_name="手环体征采集", category="health", started_at=created_at,
+            detail=f"步数 {steps if steps is not None else '--'} · 心率 {hr if hr is not None else '--'} bpm",
+            payload=snap_dict,
+        ))
         return snap_dict
     return None
 
@@ -620,7 +541,6 @@ def create_workout(
             now_s,
         ),
     )
-    conn.commit()
     row = conn.execute("SELECT * FROM workouts WHERE id = ?", (cur.lastrowid,)).fetchone()
     return dict(row)
 

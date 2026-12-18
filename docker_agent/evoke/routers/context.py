@@ -1,24 +1,20 @@
 from __future__ import annotations
 
 import contextlib
-import datetime
-import json
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException
 
-from evoke.bridge_client import BridgeClient
+from evoke.services import activity_queries, ingestion
 from evoke.db import db
-from evoke.schemas.context import DeviceUpdateReq, IngestBatchReq, PlaceRuleReq
+from evoke.schemas.context import DeviceUpdateReq, PlaceRuleReq
 from evoke.services.context_service import (
     build_current_context,
     enrich_devices_list,
     format_device_row,
-    ingest_apple_shared_data,
     rebuild_daily_timeline,
     resolve_place_label,
 )
-from evoke.services.health_service import upsert_device_row
 from evoke.state import app_state
 from evoke.utils import normalize_mac, now_dt, now_str
 
@@ -34,26 +30,7 @@ async def get_context_now() -> Dict[str, Any]:
 @router.get("/api/devices")
 async def get_devices() -> Dict[str, Any]:
     with db.connect() as conn:
-        if app_state.current_host_context.get("updated_at"):
-            net = app_state.current_host_context.get("network") or {}
-            rmac = normalize_mac(str(net.get("router_mac") or ""))
-            loc = resolve_place_label(conn, rmac) if rmac else ""
-            pwr = app_state.current_host_context.get("power") or {}
-            upsert_device_row(
-                conn,
-                device_id="mac-local",
-                name=str(app_state.current_host_context.get("hostname") or "Mac"),
-                device_type="desktop",
-                platform="macos",
-                status=str(app_state.current_mac_app.get("status") or "active"),
-                location_label=loc,
-                router_mac=rmac,
-                battery_percent=pwr.get("battery_percent"),
-                last_seen_at=str(app_state.current_host_context.get("updated_at") or now_str()),
-            )
-            conn.commit()
-        devices = enrich_devices_list(conn)
-        return {"ok": True, "devices": devices}
+        return {"ok": True, "devices": enrich_devices_list(conn)}
 
 
 @router.patch("/api/devices/{device_id}")
@@ -99,67 +76,7 @@ async def get_daily_timeline(date: Optional[str] = None, rebuild: bool = True) -
 
 @router.get("/api/context/stats")
 async def get_context_stats(days: int = 7) -> Dict[str, Any]:
-    days_clamped = max(1, min(days, 90))
-    now_val = now_dt()
-    start_dt = (now_val - datetime.timedelta(days=days_clamped - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    start_str = start_dt.strftime("%Y-%m-%d %H:%M:%S")
-    with db.connect() as conn:
-        days_to_refresh = conn.execute(
-            "SELECT day FROM activity_days WHERE dirty=1 AND day BETWEEN ? AND ?",
-            (start_str[:10], str(now_val.date())),
-        ).fetchall()
-        for row in days_to_refresh:
-            rebuild_daily_timeline(conn, row["day"])
-        period = (start_str[:10], str(now_val.date()))
-        state_rows = conn.execute(
-            "SELECT state, SUM(duration_sec) AS secs FROM activity_trends WHERE day BETWEEN ? AND ? GROUP BY state",
-            period,
-        ).fetchall()
-        dev_rows = conn.execute(
-            "SELECT primary_device, SUM(duration_sec) AS secs FROM activity_trends WHERE day BETWEEN ? AND ? GROUP BY primary_device",
-            period,
-        ).fetchall()
-        top_rows = conn.execute(
-            """
-            SELECT title, state, primary_device, SUM(duration_sec) AS secs
-            FROM activity_trends
-            WHERE day BETWEEN ? AND ? AND state != 'idle_or_away'
-            GROUP BY title, state, primary_device
-            ORDER BY secs DESC
-            LIMIT 15
-            """,
-            period,
-        ).fetchall()
-        health_rows = conn.execute(
-            """
-            SELECT substr(created_at, 1, 10) AS day,
-                   MAX(steps) AS max_steps,
-                   ROUND(AVG(heart_rate_bpm)) AS avg_hr,
-                   MAX(calories) AS max_calories
-            FROM health_snapshots
-            WHERE created_at >= ?
-            GROUP BY day
-            ORDER BY day DESC
-            """,
-            (start_str,),
-        ).fetchall()
-        return {
-            "ok": True,
-            "days": days_clamped,
-            "since": start_str,
-            "by_state_minutes": {r["state"]: round(int(r["secs"] or 0) / 60, 1) for r in state_rows},
-            "by_device_minutes": {r["primary_device"]: round(int(r["secs"] or 0) / 60, 1) for r in dev_rows},
-            "top_activities": [
-                {
-                    "title": r["title"],
-                    "state": r["state"],
-                    "device": r["primary_device"],
-                    "minutes": round(int(r["secs"] or 0) / 60, 1),
-                }
-                for r in top_rows
-            ],
-            "daily_health": [dict(r) for r in health_rows],
-        }
+    return activity_queries.get_context_stats(days)
 
 
 @router.get("/api/places")
@@ -187,9 +104,7 @@ async def save_place(req: PlaceRuleReq) -> Dict[str, Any]:
         raw_mac = str(net.get("router_mac") or "").strip()
         if not raw_mac:
             with contextlib.suppress(Exception):
-                async with BridgeClient() as client:
-                    ctx = await client.get_host_context()
-                raw_mac = str(((ctx.get("network") or {}).get("router_mac")) or "").strip()
+                raw_mac = await ingestion.read_router_mac()
     norm_mac = normalize_mac(raw_mac)
     if not norm_mac:
         raise HTTPException(status_code=400, detail="未检测到当前路由器 MAC 地址，请手动传入 router_mac")
@@ -216,84 +131,3 @@ async def delete_place(place_id: int) -> Dict[str, Any]:
         conn.execute("DELETE FROM place_rules WHERE id = ?", (place_id,))
         rows = conn.execute("SELECT * FROM place_rules ORDER BY id DESC").fetchall()
         return {"ok": True, "places": [dict(r) for r in rows]}
-
-
-@router.post("/api/ingest/events")
-async def ingest_events(req: IngestBatchReq) -> Dict[str, Any]:
-    with db.transaction() as conn:
-        if req.device and req.device.get("device_id"):
-            d = req.device
-            upsert_device_row(
-                conn,
-                device_id=str(d["device_id"]),
-                name=str(d.get("name") or d["device_id"]),
-                device_type=str(d.get("device_type") or "other"),
-                platform=str(d.get("platform") or ""),
-                status=str(d.get("status") or "online"),
-                location_label=str(d.get("location_label") or ""),
-                router_mac=str(d.get("router_mac") or ""),
-                battery_percent=d.get("battery_percent"),
-                meta=d.get("meta") if isinstance(d.get("meta"), dict) else None,
-            )
-        inserted = 0
-        skipped = 0
-        for ev in req.events:
-            ended = (ev.ended_at or "").strip() or ev.started_at
-            ev_id = (ev.event_id or "").strip() or None
-            payload_s = json.dumps(ev.payload or {}, ensure_ascii=False)
-            cur = conn.execute(
-                """
-                INSERT OR IGNORE INTO telemetry_events (
-                    event_id, device_id, source, event_type, app_name, bundle_id,
-                    detail, category, location_label, started_at, ended_at, duration_sec, payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    ev_id,
-                    ev.device_id,
-                    ev.source,
-                    ev.event_type,
-                    ev.app_name,
-                    ev.bundle_id,
-                    ev.detail,
-                    ev.category,
-                    ev.location_label,
-                    ev.started_at,
-                    ended,
-                    max(0, int(ev.duration_sec)),
-                    payload_s,
-                ),
-            )
-            if cur.rowcount > 0:
-                inserted += 1
-            else:
-                skipped += 1
-        return {"ok": True, "inserted": inserted, "skipped": skipped, "total": len(req.events)}
-
-
-@router.get("/api/apple/shared-status")
-async def get_apple_shared_status() -> Dict[str, Any]:
-    try:
-        async with BridgeClient() as client:
-            shared = await client.get_apple_shared_status()
-        if shared.get("ok"):
-            app_state.cached_apple_shared = shared
-            app_state.last_apple_shared_sync_at = now_dt()
-            if shared.get("fda_granted") and (
-                shared.get("screen_time_today") or shared.get("rmadmin_devices") or shared.get("biome_devices")
-            ):
-                with db.connect() as conn:
-                    ingest_apple_shared_data(conn, shared)
-    except Exception as exc:
-        return {
-            "ok": True,
-            **app_state.cached_apple_shared,
-            "probe_error": str(exc),
-            "setup_hint": "如需读取 iPhone 屏幕使用时间与跨设备专注模式，请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」仅授权专用只读小程序 ~/Library/Application Support/PersonEvoke/PersonEvokeReader.app（Python 无需任何完全磁盘访问权限）。",
-        }
-    hint = (
-        "专用只读小程序 PersonEvokeReader.app 已授权，跨设备屏幕使用时间与专注模式自动同步中（Python 保持零全盘权限）。"
-        if app_state.cached_apple_shared.get("fda_granted")
-        else "当前 Python 保持零全盘权限。如需打通 iPhone 屏幕使用时间与跨设备专注模式，请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」仅添加专用只读小程序：~/Library/Application Support/PersonEvoke/PersonEvokeReader.app（记得关闭 python3.9 的权限）。"
-    )
-    return {"ok": True, **app_state.cached_apple_shared, "setup_hint": hint}

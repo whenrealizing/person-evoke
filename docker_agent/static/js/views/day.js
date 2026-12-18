@@ -150,6 +150,23 @@ export function selectPlan(tasks, now = new Date()) {
     minutes:Math.ceil((current ? slot.end : slot.start) - minute)};
 }
 
+export function liveScreen(cur, now = Date.now()) {
+  const sampled = Date.parse((cur?.updated_at || "").replace(" ", "T"));
+  if (!Number.isFinite(sampled) || now - sampled > 45000) return ["等待电脑更新", ""];
+  if (cur.screen_locked || cur.status === "locked") return ["已锁屏", ""];
+  if (cur.status === "idle") return ["电脑空闲", ""];
+  const app = cur.activity_description || cur.display_label || cur.app_name || "等待电脑更新";
+  const title = cur.tab_title || cur.window_title || "";
+  return [app, title === app || title === cur.app_name ? "" : title];
+}
+
+export function renderLiveScreen(cur) {
+  const [app, title] = liveScreen(cur);
+  el("live-screen-app").textContent = app;
+  el("live-screen-title").textContent = title;
+  el("live-screen").classList.toggle("active", cur?.status === "active" && !!cur.app_name && app !== "等待电脑更新");
+}
+
 export function renderScreenActivity(wb, now = new Date()) {
   const tasks = wb.top_tasks || [];
   const plan = selectPlan([...tasks, ...Array.from(state.tasks.values()).filter(t => !tasks.some(p => p.id === t.id))], now);
@@ -168,10 +185,10 @@ export function renderScreenActivity(wb, now = new Date()) {
   el("manual-focus").querySelector("summary").textContent = task && wb.workbench_state === "ready"
     ? "为计划任务手动计时" : "手动计时";
   el("activity-clock").classList.toggle("hidden", (!current && !plan.countdown) || wb.workbench_state !== "ready");
-  if (current) {
-    el("activity-when").textContent = "正在进行 · " + current.apps.join(" / ");
+  if (current && !plan.countdown) {
+    el("activity-when").textContent = current.label;
     el("activity-duration").textContent = activityTime(current.seconds);
-    el("activity-label").textContent = current.label + " · 今日累计";
+    el("activity-label").textContent = "今日累计";
   } else if (plan.countdown) {
     el("activity-when").textContent = plan.countdown;
     el("activity-duration").textContent = duration(plan.minutes).trim();

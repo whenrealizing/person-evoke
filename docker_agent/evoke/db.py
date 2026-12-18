@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, Iterator, Optional
 
-from evoke.config import DEFAULT_MONITOR_CONFIG, get_settings
+from evoke.config import DEFAULT_MONITOR_CONFIG, LEGACY_STUDY_APPS, get_settings
 from evoke.utils import now_str
 
 _IOS_NOISE_PREFIXES = (
@@ -84,8 +84,6 @@ def purge_noisy_apple_telemetry(conn: sqlite3.Connection) -> int:
             "UPDATE devices SET last_seen_at = ? WHERE device_id = ?",
             (real_last, dev_id),
         )
-    if deleted or apple_devs:
-        conn.commit()
     return deleted
 
 
@@ -524,7 +522,11 @@ class Database:
         for r in rows:
             if r["key"] in cfg:
                 with contextlib.suppress(Exception):
-                    cfg[r["key"]] = json.loads(r["value"])
+                    value = json.loads(r["value"])
+                    # Older installs persisted every default. Leave custom lists intact.
+                    if r["key"] == "study_app_keywords" and value == LEGACY_STUDY_APPS:
+                        continue
+                    cfg[r["key"]] = value
         return cfg
 
     @staticmethod

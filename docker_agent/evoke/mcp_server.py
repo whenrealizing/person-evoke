@@ -26,6 +26,11 @@ async def _web_request(
         return resp.json()
 
 
+async def _ingest(kind: str, *, timeout: float = 30, **fields: Any) -> dict:
+    result = await _web_request("POST", "/api/ingest", payload={"kind": kind, **fields}, timeout=timeout)
+    return result["data"]
+
+
 async def _band_web_or_direct(
     method: str,
     path: str,
@@ -94,13 +99,8 @@ async def band_send_notification(title: str, message: str, app_name: str = "Pers
 @mcp.tool()
 async def band_get_realtime_stats(wait_sec: float = 18.0) -> Dict[str, Any]:
     """Read today's steps, calories, standing hours, and live heart rate from the Xiaomi Smart Band 9 Pro."""
-    try:
-        res = await _web_request("GET", f"/api/band/stats?wait={float(wait_sec)}", timeout=max(25.0, wait_sec + 10.0))
-        return res.get("stats") or res
-    except httpx.RequestError:
-        uuid, key = require_band_creds()
-        async with MiBandV2Session(uuid, key) as band:
-            return await band.get_realtime_stats(wait_sec=wait_sec)
+    result = await _ingest("snapshot", wait=wait_sec, timeout=wait_sec + 25)
+    return result["stats"]
 
 
 @mcp.tool()
@@ -140,12 +140,7 @@ async def band_remove_alarm(alarm_id: int) -> Dict[str, Any]:
 @mcp.tool()
 async def band_get_snapshot(stats_wait_sec: float = 18.0) -> Dict[str, Any]:
     """One-call live snapshot from the Xiaomi Smart Band 9 Pro: battery, device info, alarms, reminders, sedentary, screen-on setting, and realtime stats."""
-    return await _band_web_or_direct(
-        "GET",
-        f"/api/band/sync-all?wait={float(stats_wait_sec)}",
-        lambda band: band.sync_all_state(stats_wait_sec=stats_wait_sec),
-        timeout=max(30.0, stats_wait_sec + 15.0),
-    )
+    return await _ingest("band_state", wait=stats_wait_sec, timeout=stats_wait_sec + 35)
 
 
 @mcp.tool()
@@ -300,8 +295,7 @@ async def band_set_dnd(enabled: bool) -> Dict[str, Any]:
 @mcp.tool()
 async def band_sync_weather(city: str = "") -> Dict[str, Any]:
     """Fetch live weather and push it to the Xiaomi Smart Band 9 Pro watchface via web service."""
-    payload = {"city": city} if city else {}
-    return await _web_request("POST", "/api/band/weather/sync", payload=payload)
+    return await _ingest("weather", city=city or None)
 
 
 @mcp.tool()
@@ -400,14 +394,7 @@ async def context_label_current_place(label: str, note: str = "") -> Dict[str, A
 @mcp.tool()
 async def band_sync_health_files(include_past: bool = True, max_files: int = 24) -> Dict[str, Any]:
     """Sync historical health files (SpO2, stress, sleep stages, respiratory rate, minute-level HR) from the Xiaomi Smart Band 9 Pro."""
-    qs = f"?include_past={'true' if include_past else 'false'}&max_files={int(max_files)}"
-    return await _band_web_or_direct(
-        "POST",
-        f"/api/band/health/sync{qs}",
-        lambda band: band.sync_health_files(include_past=include_past, max_files=max_files),
-        payload={},
-        timeout=60.0,
-    )
+    return await _ingest("health_files", include_past=include_past, max_files=max_files, timeout=90)
 
 
 @mcp.tool()
@@ -610,21 +597,10 @@ async def evoke_log_workout(
     notes: str = "",
 ) -> Dict[str, Any]:
     """Log a workout session (sport_type: running/walking/cycling/strength/hiit/swimming/yoga/badminton/other)."""
-    return await _web_request(
-        "POST",
-        "/api/health/workouts",
-        payload={
-            "sport_type": sport_type,
-            "duration_min": int(duration_min),
-            "title": title,
-            "calories": int(calories),
-            "distance_m": int(distance_m),
-            "steps": int(steps),
-            "avg_hr": avg_hr,
-            "started_at": started_at,
-            "source": "ai_mcp",
-            "notes": notes,
-        },
+    return await _ingest(
+        "workout", sport_type=sport_type, duration_min=int(duration_min), title=title,
+        calories=int(calories), distance_m=int(distance_m), steps=int(steps), avg_hr=avg_hr,
+        started_at=started_at, source="ai_mcp", notes=notes,
     )
 
 

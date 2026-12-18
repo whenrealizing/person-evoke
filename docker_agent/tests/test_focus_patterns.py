@@ -78,3 +78,114 @@ def test_tracking_compares_complete_days_only(client,monkeypatch):
         change("stop")
         assert report()["status"] == "stopped"
         assert client.post(url,json={"action":"start","metric":"unknown"}).status_code == 422
+
+
+def test_foreground_coverage_and_switches(client):
+    from evoke.services.focus_stats import summarize
+    from evoke.services.activity_metrics import MacTotals
+    from evoke.services.study_service import build_rpk_state_payload
+
+    start = dt.datetime(2025, 4, 1, 9)
+    def at(seconds):
+        return start + dt.timedelta(seconds=seconds)
+
+    spans = [(start, at(180), "build_output", "Cursor"),
+             (at(180), at(300), "study_input", "Reader"),
+             (at(300), at(500), "mixed", "Reader + X"),
+             (at(500), at(2800), "neutral", "Unknown"),
+             (at(2820), at(3020), "neutral", "Another")]
+    stats = summarize(spans)
+    assert stats["focus_ratio_percent"] == 100
+    assert stats["foreground_share_percent"] == stats["classified_percent"] == 10
+    assert MacTotals(5, 0, 45).foreground_share == 10
+    assert summarize([])["foreground_share_percent"] is None
+    with db.connect() as conn:
+        assert build_rpk_state_payload(conn)["rt"] == -1
+    patterns = analyze_day(spans)
+    assert patterns["switches"] == 1
+    assert patterns["quick_returns"] == 0
+    hops = analyze_day([(at(a), at(b), "neutral", app) for a, b, app in [
+        (0, 30, "A"), (30, 60, "B"), (60, 90, "B"), (90, 110, "A"),
+        (110, 180, "B"), (180, 200, "A"), (220, 230, "B")]])
+    assert (hops["switches"], hops["quick_returns"]) == (4, 2)
+    assert patterns["longest_seconds"] == 300
+    assert not patterns["interruptions"]
+    other = analyze_day([(at(3600), at(3700), "neutral", "Unknown")])
+    assert best_hours({"2025-04-01": patterns, "2025-04-02": other}, at(172800))[0]["observed"] == 1
+
+
+def test_ai_requires_purpose_and_app_names_do_not_match_titles(client):
+    from evoke.config import LEGACY_STUDY_APPS
+    from evoke.services.focus_stats import classify_activity_bucket
+
+    with db.transaction() as conn:
+        db.save_monitor_config(conn, {"study_app_keywords": LEGACY_STUDY_APPS})
+        cfg = db.get_monitor_config(conn)
+        for app in ("Gemini", "ChatGPT", "Chrome · gemini.google.com"):
+            assert classify_activity_bucket(app, "Code review", "neutral", cfg) == "neutral"
+        assert classify_activity_bucket("Chrome · leetcode.com", "", "neutral", cfg) == "study_input"
+        custom = db.save_monitor_config(conn, {"study_app_keywords": "Gemini,Reader"})
+        assert classify_activity_bucket("Gemini", "", "neutral", custom) == "study_input"
+
+
+def test_same_tool_detour_excludes_unobserved_and_neutral_seconds(client):
+    base = dt.datetime(2025, 4, 1, 9, 57)
+    def run(kind="neutral", name="Cursor", duration=40):
+        end = base + dt.timedelta(seconds=180)
+        back = end + dt.timedelta(seconds=duration)
+        return analyze_day([(base, end, "build_output", "Cursor"),
+                            (end, back, kind, "Helper"),
+                            (back, back + dt.timedelta(seconds=150), "build_output", name)])
+    result = run()
+    assert result["longest_seconds"] == 330
+    assert result["blocks"][0]["detour_seconds"] == 40
+    assert result["by_hour"] == {9: 180, 10: 150}
+    assert not run("distraction")["blocks"]
+    assert not run("mixed")["blocks"]
+    assert not run(name="Other")["blocks"]
+    assert not run(duration=61)["blocks"]
+
+
+def test_timer_clips_midnight_overlap_and_early_completion(client, monkeypatch):
+    from evoke.services import daily_progress, study_service
+    now = dt.datetime(2025, 4, 2, 0, 10)
+    for module in (study_service, daily_progress):
+        monkeypatch.setattr(module, "now_dt", lambda: now)
+    monkeypatch.setattr(study_service, "now_str", lambda: str(now))
+    with db.transaction() as conn:
+        conn.executemany("""INSERT INTO focus_sessions
+          (title, planned_minutes, started_at, ends_at, status, session_kind)
+          VALUES ('test',60,?,?,?,?)""", [
+            ("2025-04-01 23:50:00", "2025-04-02 00:50:00", "active", "focus"),
+            ("2025-04-01 23:45:00", "2025-04-02 00:02:00", "completed", "focus"),
+            ("2025-04-01 22:00:00", "2025-04-01 22:15:00", "completed", "rest_15m"),
+        ])
+        assert daily_progress._focus_minutes_for_date(conn, "2025-04-01") == 15
+        assert daily_progress._focus_minutes_for_date(conn, "2025-04-02") == 10
+    result = client.post("/api/study/focus/stop", json={"status": "completed"}).json()
+    assert result["session"]["ends_at"] == str(now)
+    assert result["session"]["elapsed_seconds"] == 1200
+    now += dt.timedelta(hours=2)
+    with db.connect() as conn:
+        assert daily_progress._focus_minutes_for_date(conn, "2025-04-02") == 10
+        assert study_service.build_rpk_state_payload(conn)["e"] == -1
+
+
+def test_passive_telemetry_is_not_a_missed_plan(client):
+    from evoke.services.daily_progress import compute_energy_status
+    with db.transaction() as conn:
+        for day in ("2025-04-01", "2025-04-02"):
+            conn.execute("""INSERT INTO telemetry_events
+                (device_id,source,event_type,started_at,ended_at,duration_sec)
+                VALUES ('watch','test','health',?,?,0)""", (day+" 09:00:00", day+" 09:00:00"))
+        assert compute_energy_status(conn, "2025-04-03")["consecutive_missed_days"] == 0
+
+
+def test_domain_rule_does_not_match_lookalike_or_embedded_link(client):
+    from evoke.services.context_service import classify_mac_app
+    from evoke.services.focus_stats import classify_activity_bucket
+    cfg = {"distraction_url_blacklist": "x.com", "build_url_keywords": "github.com"}
+    for url in ("https://example.org/?redirect=x.com", "https://netflix.com", "https://x.com.example.org"):
+        assert classify_mac_app("Chrome", "", cfg, "x.com", url)[0] == "neutral"
+    assert classify_mac_app("Chrome", "", cfg, "", "https://mobile.x.com")[0] == "distraction"
+    assert classify_activity_bucket("Chrome · example.org", "github.com", "neutral", cfg) == "neutral"

@@ -6,6 +6,9 @@ import json
 import sqlite3
 from collections import defaultdict
 
+from evoke.schemas.context import IngestEventItem
+from evoke.services.telemetry_storage import write_event
+
 
 def day_bounds(day: str) -> tuple[str, str]:
     return day, (dt.date.fromisoformat(day) + dt.timedelta(days=1)).isoformat()
@@ -39,13 +42,12 @@ def record_mac_sample(conn: sqlite3.Connection, end: dt.datetime, event: str, na
                 )
                 start = stop
                 continue
-        conn.execute(
-            """INSERT INTO telemetry_events(event_id,device_id,source,event_type,app_name,bundle_id,
-               category,location_label,started_at,ended_at,duration_sec,detail,payload_json)
-               VALUES (?,'mac-local','mac_run',?,?,?,?,?,?,?,?,?,?)""",
-            (f"run_{start}", event, name, bundle, category, location, str(start), str(stop),
-             int((stop-start).total_seconds()), detail, data),
-        )
+        write_event(conn, IngestEventItem(
+            event_id=f"run_{start}", device_id="mac-local", source="mac_run", event_type=event,
+            app_name=name, bundle_id=bundle, category=category, location_label=location,
+            started_at=str(start), ended_at=str(stop), duration_sec=int((stop-start).total_seconds()),
+            detail=detail, payload=payload,
+        ), conflict="strict")
         start = stop
 
 

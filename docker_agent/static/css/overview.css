@@ -190,3 +190,4 @@ button.ov-history:hover { background:var(--border); }
 }
 #ov-content .ov-rank .ov-heading span { color:var(--text-2); }
 #ov-content .ov-window .ov-rank time { font-size:13px; }
+.ov-summary .ov-coverage { margin:0; padding:0 5% 16px; color:#b4ced1; font-size:13px; line-height:1.6; }

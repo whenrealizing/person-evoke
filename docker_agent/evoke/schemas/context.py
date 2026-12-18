@@ -31,8 +31,3 @@ class IngestEventItem(BaseModel):
     ended_at: Optional[str] = None
     duration_sec: int = 0
     payload: Optional[Dict[str, Any]] = None
-
-
-class IngestBatchReq(BaseModel):
-    device: Optional[Dict[str, Any]] = None
-    events: List[IngestEventItem]

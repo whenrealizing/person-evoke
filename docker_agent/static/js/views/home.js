@@ -1,7 +1,7 @@
 import { activityTime, renderDay, renderScreenActivity, taskDay } from "./day.js";
 import { matchesDayOffset, renderAgenda } from "./schedule.js";
 import { todayDateStr } from "../api.js";
-import { api, escapeHtml, fmtCountdown, fmtMinutesCountdown, showToast, withBtn } from "../api.js";
+import { api, ingest, escapeHtml, fmtCountdown, fmtMinutesCountdown, showToast, withBtn } from "../api.js";
 import { MODE_TEXT, STRICT_TEXT, state } from "../store.js";
 
 export function updateLiveDot() {
@@ -101,7 +101,7 @@ export async function syncWeatherNow(btn = null, onLogs) {
   await withBtn(btn, "同步中...", async () => {
     try {
       const city = (document.getElementById("cfg-w-city").value || "").trim() || undefined;
-      const d = await api("/api/band/weather/sync", { method: "POST", body: JSON.stringify(city ? { city } : {}) });
+      const d = await ingest("weather", city ? { city } : {});
       if (d.weather) applyWeatherUI(d.weather);
       showToast(`表盘天气已更新：${d.weather?.city} ${d.weather?.current?.temp_c}°C`, "ok");
       onLogs?.();
@@ -114,7 +114,7 @@ export async function syncWeatherNow(btn = null, onLogs) {
 export async function autoLocateWeather(btn = null, onLogs) {
   await withBtn(btn, "定位中...", async () => {
     try {
-      const d = await api("/api/band/weather/auto-locate", { method: "POST" });
+      const d = await ingest("weather_location");
       if (d.weather) applyWeatherUI(d.weather);
       if (d.location?.city) document.getElementById("cfg-w-city").value = d.location.city;
       showToast(`已自动定位到 ${d.location?.city || "--"} 并同步表盘天气`, "ok");
@@ -285,7 +285,7 @@ export async function loadAgentBriefing(btn = null) {
         const pills = [
           `电量 ${d.battery_percent ?? "--"}%${d.charging ? "⚡" : ""}`,
           `步数 ${d.steps ?? "--"}`,
-          `专注率 ${d.focus_ratio_percent == null ? "暂无数据" : d.focus_ratio_percent + "%"}`,
+          `专注类占比 ${d.foreground_share_percent == null ? "暂无数据" : d.foreground_share_percent + "%"}`,
           `待办 ${d.pending_tasks_count ?? 0}${d.overdue_tasks_count ? ` (逾期${d.overdue_tasks_count})` : ""}`,
         ];
         if (d.current_mac_app && d.current_mac_app.display_label) pills.push(`Mac: ${d.current_mac_app.display_label}`);
@@ -389,7 +389,7 @@ export async function loadStudyFocus() {
 export async function startFocus(btn = null, taskId = null, taskTitle = null, mins = null, strict = null, hooks = {}) {
   await withBtn(btn, "启动中...", async () => {
     try {
-      const title = taskTitle || document.getElementById("focus-title").value.trim() || "深度专注学习";
+      const title = taskTitle || document.getElementById("focus-title").value.trim() || "深度专注类";
       const planned = mins || state.focusPresetMin || 25;
       const strictness = strict || document.getElementById("focus-strict-sel").value;
       await api("/api/study/focus/start", {

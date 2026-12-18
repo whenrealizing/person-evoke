@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import base64
 import contextlib
 import json
@@ -25,14 +24,9 @@ from evoke.schemas.band import (
     ScreenOnReq,
     SedentaryReq,
     VibrateReq,
-    WeatherSyncReq,
 )
-from evoke.schemas.schedule import BatchTextReq
 from evoke.services.band_manager import alert_band, band_manager
-from evoke.services.health_service import save_health_snapshot
-from evoke.services.schedule_service import parse_batch_text
-from evoke.services.study_service import build_rpk_state_payload, sync_rpk_state_bg
-from evoke.services.weather_service import auto_locate_weather, sync_weather_to_band
+from evoke.services.study_service import build_rpk_state_payload
 from evoke.state import app_state, event_bus
 from evoke.utils import normalize_mode, parse_date_str, parse_hhmm
 
@@ -80,18 +74,6 @@ async def band_status() -> Dict[str, Any]:
     return {"ok": True, "battery": bat, "info": info}
 
 
-@router.get("/api/band/stats")
-async def band_stats(wait: float = 18.0) -> Dict[str, Any]:
-    async def _do(band: MiBandV2Session) -> tuple[Dict[str, Any], Dict[str, Any]]:
-        return await band.get_battery(), await band.get_realtime_stats(wait_sec=wait)
-
-    bat, stats = await run_band_op("band_stats", _do)
-    with db.connect() as conn:
-        save_health_snapshot(conn, bat, stats)
-    db.log_action("web", "band_stats", "ok", json.dumps(stats, ensure_ascii=False))
-    return {"ok": True, "stats": stats, "battery": bat}
-
-
 @router.get("/api/band/cached-state")
 async def band_cached_state() -> Dict[str, Any]:
     return {"ok": True, "cached": app_state.cached_sync_state is not None, "state": app_state.cached_sync_state}
@@ -100,27 +82,6 @@ async def band_cached_state() -> Dict[str, Any]:
 @router.get("/api/band/events")
 async def list_band_events() -> Dict[str, Any]:
     return {"ok": True, "events": list(app_state.recent_band_events)}
-
-
-@router.get("/api/band/sync-all")
-async def band_sync_all(wait: float = 18.0) -> Dict[str, Any]:
-    state = await run_band_op("sync_all", lambda band: band.sync_all_state(stats_wait_sec=wait))
-    with db.connect() as conn:
-        snap = save_health_snapshot(conn, state.get("battery"), state.get("stats"))
-    result = {"ok": True, **state, "snapshot": snap}
-    app_state.cached_sync_state = result
-    if isinstance(state.get("alarms"), dict):
-        app_state.cached_band_alarms = list(state["alarms"].get("alarms") or [])
-    if isinstance(state.get("reminders"), dict):
-        app_state.cached_band_reminders = list(state["reminders"].get("reminders") or [])
-    db.log_action(
-        "web",
-        "sync_all",
-        "ok",
-        f"{state.get('elapsed_ms')}ms bat={(state.get('battery') or {}).get('level_percent')}% alarms={len((state.get('alarms') or {}).get('alarms', []))} reminders={len((state.get('reminders') or {}).get('reminders', []))}",
-    )
-    asyncio.create_task(sync_rpk_state_bg())
-    return result
 
 
 @router.get("/api/band/dnd")
@@ -168,25 +129,6 @@ async def get_band_weather() -> Dict[str, Any]:
         "city": cfg.get("weather_city", "Beijing"),
         "auto_sync": bool(cfg.get("weather_auto_sync", True)),
     }
-
-
-@router.post("/api/band/weather/sync")
-async def sync_band_weather(req: Optional[WeatherSyncReq] = None) -> Dict[str, Any]:
-    try:
-        r = req or WeatherSyncReq()
-        return await sync_weather_to_band(city=r.city, lat=r.lat, lon=r.lon, source="web")
-    except Exception as exc:
-        db.log_action("web", "sync_weather", "error", str(exc))
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@router.post("/api/band/weather/auto-locate")
-async def auto_locate_band_weather() -> Dict[str, Any]:
-    try:
-        return await auto_locate_weather()
-    except Exception as exc:
-        db.log_action("web", "auto_locate_weather", "error", str(exc))
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.get("/api/band/rpks")
@@ -420,42 +362,6 @@ async def delete_band_reminder(reminder_id: int) -> Dict[str, Any]:
     res = await run_band_op("delete_reminder", lambda band: band.remove_reminder(reminder_id))
     db.log_action("web", "delete_reminder", "ok", f"id={reminder_id}")
     return res
-
-
-@router.post("/api/band/alarms/import")
-async def import_band_alarms(req: BatchTextReq) -> Dict[str, Any]:
-    try:
-        items = parse_batch_text(req.content)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if not items:
-        raise HTTPException(status_code=400, detail="没有可导入的闹钟条目")
-
-    async def _do(band: MiBandV2Session) -> List[Dict[str, Any]]:
-        results: List[Dict[str, Any]] = []
-        if req.replace_existing:
-            existing = await band.get_alarms()
-            for al in existing.get("alarms", []):
-                await band.remove_alarm(al["id"])
-                await asyncio.sleep(0.12)
-        for it in items:
-            mode = it["mode"]
-            week_days = 0
-            if mode == "weekend":
-                mode = "custom"
-                week_days = 96
-            try:
-                r = await band.add_alarm(it["hour"], it["minute"], it["label"], mode, week_days, it["enabled"])
-                results.append({"time": it["time"], "label": it["label"], "ok": True, "res": r})
-            except Exception as exc:
-                results.append({"time": it["time"], "label": it["label"], "ok": False, "error": str(exc)})
-            await asyncio.sleep(0.15)
-        return results
-
-    results = await run_band_op("import_alarms", _do)
-    ok_count = sum(1 for r in results if r["ok"])
-    db.log_action("web", "import_alarms", "ok", f"{ok_count}/{len(results)} imported")
-    return {"ok": True, "imported": ok_count, "total": len(results), "results": results}
 
 
 @router.get("/api/band/sedentary")

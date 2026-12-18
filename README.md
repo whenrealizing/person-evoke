@@ -1,6 +1,9 @@
 # Person Evoke · 小米手环 9 Pro 个人管理平台
 
 ## 架构与目录结构
+
+[数据架构与接入规范](DATA_ARCHITECTURE.md) 列出 `POST /api/ingest` 的 12 种命令、事务边界、去重规则和统计口径。旧采集接口已移除。
+
 - **`host_ble_bridge/`**：宿主机（Mac）极简可审计 BLE 代理（仅依赖 `bleak<1.0`，绑定 `127.0.0.1:18923`，校验随机 `BRIDGE_TOKEN`），拆分为：
   - [`ble_bridge.py`](host_ble_bridge/ble_bridge.py)：HTTP 服务入口与请求路由。
   - [`ble_manager.py`](host_ble_bridge/ble_manager.py)：`SharedBlePool` 与 `BleSession` 连接池管理。

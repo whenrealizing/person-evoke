@@ -60,15 +60,16 @@ def test_schedule_and_ics_import(client: TestClient) -> None:
 
     # Batch import routines
     r_batch = client.post(
-        "/api/schedule/batch",
+        "/api/ingest",
         json={
+            "kind": "schedule",
             "content": "09:30 喝水 | everyday\n16:00 站立活动 | workday",
             "sync_alarm": False,
             "sync_calendar": False,
         },
     )
     assert r_batch.status_code == 200, r_batch.text
-    assert r_batch.json()["imported"] == 2
+    assert r_batch.json()["data"]["imported"] == 2
 
     # ICS import
     ics_content = (
@@ -76,9 +77,9 @@ def test_schedule_and_ics_import(client: TestClient) -> None:
         "SUMMARY:ICS 测试日程\r\nDTSTART:20260503T100000\r\nDTEND:20260503T110000\r\n"
         "END:VEVENT\r\nEND:VCALENDAR\r\n"
     )
-    r_ics = client.post("/api/calendar/import-ics", json={"content": ics_content, "sync_to_band": False})
+    r_ics = client.post("/api/ingest", json={"kind": "calendar", "content": ics_content, "sync_to_band": False})
     assert r_ics.status_code == 200, r_ics.text
-    assert r_ics.json()["imported"] == 1
+    assert r_ics.json()["data"]["imported"] == 1
 
     r_list = client.get("/api/schedule")
     assert r_list.status_code == 200

@@ -8,7 +8,8 @@ import sqlite3
 from typing import Any, Dict, Optional
 
 from evoke.config import RPK_APP_ID
-from evoke.services.activity_storage import day_bounds
+from evoke.services.activity_metrics import mac_totals
+from evoke.services.daily_progress import _today_core_progress, compute_energy_status
 from evoke.db import db
 from evoke.schemas.study import FocusStartReq, FocusStopReq
 from evoke.services.band_manager import alert_band, band_manager
@@ -26,12 +27,10 @@ def format_focus_session(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]
     try:
         ends_dt = datetime.datetime.strptime(d["ends_at"], "%Y-%m-%d %H:%M:%S")
         d["remaining_seconds"] = max(0, int((ends_dt - now).total_seconds()))
-    except Exception:
-        d["remaining_seconds"] = 0
-    try:
         started_dt = datetime.datetime.strptime(d["started_at"], "%Y-%m-%d %H:%M:%S")
-        d["elapsed_seconds"] = max(0, int((now - started_dt).total_seconds()))
-    except Exception:
+        d["elapsed_seconds"] = max(0, int((min(now, ends_dt) - started_dt).total_seconds()))
+    except (ValueError, TypeError, KeyError):
+        d["remaining_seconds"] = 0
         d["elapsed_seconds"] = 0
     d["checkin_pending"] = bool(d.get("checkin_pending_since"))
     if d.get("next_checkin_at"):
@@ -91,15 +90,8 @@ def build_rpk_state_payload(conn: sqlite3.Connection, alert_text: str = "") -> D
         conn.execute("SELECT * FROM focus_sessions WHERE status = 'active' ORDER BY id DESC LIMIT 1").fetchone()
     )
     snap = conn.execute("SELECT battery_percent FROM health_snapshots ORDER BY id DESC LIMIT 1").fetchone()
-    act_rows = conn.execute(
-        "SELECT category, SUM(duration_sec) AS secs FROM mac_activity_history WHERE created_at >= ? AND created_at < ? GROUP BY category",
-        day_bounds(today_prefix),
-    ).fetchall()
-    cat_sec = {r["category"]: int(r["secs"] or 0) for r in act_rows}
-    focus_min = round(cat_sec.get("focus", 0) / 60, 1)
-    distract_min = round(cat_sec.get("distraction", 0) / 60, 1)
-    tracked_min = focus_min + distract_min
-    focus_ratio = round((focus_min / tracked_min) * 100) if tracked_min > 0 else 100
+    ratio = mac_totals(conn, today_prefix).foreground_share
+    focus_ratio = ratio if ratio is not None else -1
 
     cached_bat = (app_state.cached_sync_state or {}).get("battery") or {}
     bat = snap["battery_percent"] if (snap and snap["battery_percent"] is not None) else cached_bat.get("level_percent")
@@ -112,22 +104,18 @@ def build_rpk_state_payload(conn: sqlite3.Connection, alert_text: str = "") -> D
     mac_label = str(mac.get("display_label") or mac.get("app_name") or "--")
 
     # Determine RPK UI mode & compact micro-step hint
-    target_min = max(15, int(cfg.get("core_focus_target_min", 60)))
-    done_rows = conn.execute(
-        "SELECT planned_minutes FROM focus_sessions WHERE started_at >= ? AND started_at < ? AND status = 'completed' AND COALESCE(session_kind,'focus') != 'rest_15m'",
-        day_bounds(today_prefix),
-    ).fetchall()
-    done_min = sum(int(r["planned_minutes"] or 0) for r in done_rows)
-    core_done = done_min >= target_min
-    is_resting = app_state.rest_until is not None and app_state.rest_until > now
+    progress = _today_core_progress(conn, today_prefix, cfg)
+    is_resting = (app_state.rest_until is not None and app_state.rest_until > now) or (
+        active_focus is not None and active_focus.get("session_kind") == "rest_15m"
+    )
 
-    if app_state.pending_distraction_prompt:
+    if is_resting:
+        rpk_mode = "rest"
+    elif app_state.pending_distraction_prompt:
         rpk_mode = "distract"
     elif active_focus is not None:
         rpk_mode = "focus"
-    elif is_resting:
-        rpk_mode = "rest"
-    elif core_done and bool(cfg.get("auto_free_mode_enabled", True)):
+    elif progress["free_mode_active"]:
         rpk_mode = "free"
     elif app_state.active_desk_streak_sec >= int(cfg.get("inactivity_nudge_min", 25)) * 60:
         rpk_mode = "nudge"
@@ -141,11 +129,8 @@ def build_rpk_state_payload(conn: sqlite3.Connection, alert_text: str = "") -> D
     if top_task:
         step_hint = str(top_task["first_step_8m"] or top_task["title"] or "").strip()
 
-    slp = conn.execute("SELECT total_minutes FROM sleep_sessions ORDER BY wakeup_ts DESC LIMIT 1").fetchone()
-    energy_est = 72
-    if slp and slp["total_minutes"] is not None:
-        sm = int(slp["total_minutes"])
-        energy_est = 86 if sm >= 450 else (76 if sm >= 390 else (60 if sm >= 330 else 42))
+    energy = compute_energy_status(conn, today_prefix)
+    energy_est = energy["energy_score"] if energy["energy_estimated"] else -1
 
     out: Dict[str, Any] = {
         "t": title[:16],
@@ -325,8 +310,8 @@ async def stop_study_focus(req: FocusStopReq, push_rpk: bool = True) -> Dict[str
         if row is None:
             raise DomainNotFoundError("当前没有进行中的专注监督会话")
         conn.execute(
-            "UPDATE focus_sessions SET status = ?, checkin_pending_since = '' WHERE id = ?",
-            (final_status, row["id"]),
+            "UPDATE focus_sessions SET status = ?, ends_at = MIN(ends_at, ?), checkin_pending_since = '' WHERE id = ?",
+            (final_status, now_str(), row["id"]),
         )
         if req.mark_task_completed and row["task_id"] is not None:
             conn.execute(

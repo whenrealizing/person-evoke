@@ -92,6 +92,7 @@ class AppState:
     cached_band_reminders: Optional[List[Dict[str, Any]]] = None
     temp_whitelist: Dict[str, datetime.datetime] = field(default_factory=dict)
     rest_until: Optional[datetime.datetime] = None
+    last_supervision_at: Optional[datetime.datetime] = None
     active_desk_streak_sec: int = 0
     continuous_work_sec: int = 0
     window_switch_ts: Deque[float] = field(default_factory=lambda: collections.deque(maxlen=240))
@@ -106,15 +107,15 @@ class AppState:
             return
         self.temp_whitelist[k] = now_dt() + datetime.timedelta(minutes=max(5, int(ttl_min)))
 
-    def is_temp_whitelisted(self, haystack: str) -> bool:
+    def is_temp_whitelisted(self, label: str) -> bool:
         now = now_dt()
         expired = [k for k, exp in self.temp_whitelist.items() if exp <= now]
         for k in expired:
             self.temp_whitelist.pop(k, None)
         if not self.temp_whitelist:
             return False
-        hay = (haystack or "").lower()
-        return any(k in hay for k in self.temp_whitelist)
+        target = label.rsplit(" · ", 1)[-1].strip().lower()
+        return target in self.temp_whitelist
 
     def list_temp_whitelist(self) -> List[Dict[str, Any]]:
         now = now_dt()

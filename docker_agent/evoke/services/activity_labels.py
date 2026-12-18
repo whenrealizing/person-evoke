@@ -1,4 +1,18 @@
 """Only identify an activity when the app or page has a specific purpose."""
+import re
+
+
+def page_matches(keyword: str, host: str, text: str) -> bool:
+    """Domain rules apply to the actual host, never a title or embedded link."""
+    if host and re.fullmatch(r"[a-z0-9-]+(?:[.][a-z0-9-]+)+", keyword):
+        domain = keyword.removeprefix("www.")
+        host = host.rstrip(".")
+        return host == domain or host.endswith("." + domain)
+    if host and keyword.endswith("."):
+        return host.startswith(keyword) or "." + keyword in host
+    return keyword in text
+
+
 LISTENING_IDS = {"com.eusoft.ting.en", "com.eusoft.ting-en"}
 
 

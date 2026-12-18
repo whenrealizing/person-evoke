@@ -14,11 +14,10 @@ from evoke.routers._common import run_band_op
 from evoke.schemas.schedule import (
     BatchTextReq,
     CalendarEventReq,
-    IcsImportReq,
     RoutineReq,
-    UnifiedBatchReq,
     UnifiedScheduleReq,
 )
+from evoke.services import ingestion
 from evoke.services.band_manager import band_manager
 from evoke.services.schedule_service import (
     build_unified_band_calendar_payload,
@@ -26,7 +25,6 @@ from evoke.services.schedule_service import (
     format_event_schedule_item,
     format_routine_schedule_item,
     parse_batch_text,
-    parse_ics_events,
     routine_matches_day,
     sync_item_hardware_alarm,
     to_band_alarm_mode,
@@ -133,47 +131,7 @@ async def delete_calendar_event(event_id: int) -> Dict[str, Any]:
 
 @router.post("/api/band/calendar/sync")
 async def sync_band_calendar() -> Dict[str, Any]:
-    require_band_creds()
-    with db.connect() as conn:
-        payload = build_unified_band_calendar_payload(conn, expand_days=3)
-    res = await run_band_op("sync_calendar", lambda band: band.sync_calendar(payload, disabled=False))
-    db.log_action("web", "sync_calendar", "ok", f"count={res.get('synced_count')} ack={res.get('ack_received')}")
-    return res
-
-
-@router.post("/api/calendar/import-ics")
-async def import_ics_calendar(req: IcsImportReq) -> Dict[str, Any]:
-    try:
-        events = parse_ics_events(req.content)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f".ics 解析失败: {exc}") from exc
-    if not events:
-        raise HTTPException(status_code=400, detail="未在 .ics 中找到有效 VEVENT 日程")
-    now = now_str()
-    with db.transaction() as conn:
-        for ev in events[:50]:
-            conn.execute(
-                """
-                INSERT INTO calendar_events (
-                    title, description, location, start_time, end_time, all_day, notify_minutes_before, enabled, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
-                """,
-                (
-                    ev["title"],
-                    ev["description"],
-                    ev["location"],
-                    ev["start_time"],
-                    ev["end_time"],
-                    int(ev["all_day"]),
-                    int(ev["notify_minutes_before"]),
-                    now,
-                ),
-            )
-    sync_res = None
-    if req.sync_to_band:
-        sync_res = await sync_band_calendar()
-    db.log_action("web", "import_ics", "ok", f"imported={len(events[:50])} synced={bool(sync_res)}")
-    return {"ok": True, "imported": len(events[:50]), "sync_result": sync_res}
+    return await ingestion.sync_calendar()
 
 
 @router.get("/api/routines")
@@ -224,28 +182,6 @@ async def delete_routine(routine_id: int) -> Dict[str, Any]:
     with db.transaction() as conn:
         conn.execute("DELETE FROM routines WHERE id = ?", (routine_id,))
     return {"ok": True, "deleted_id": routine_id}
-
-
-@router.post("/api/routines/import")
-async def import_routines(req: BatchTextReq) -> Dict[str, Any]:
-    try:
-        items = parse_batch_text(req.content)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if not items:
-        raise HTTPException(status_code=400, detail="没有可导入的日程")
-    now = now_str()
-    with db.transaction() as conn:
-        if req.replace_existing:
-            conn.execute("DELETE FROM routines")
-        for it in items:
-            conn.execute(
-                "INSERT INTO routines (time, title, message, mode, vibrate, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (it["time"], it["label"], it["message"], it["mode"], int(it["vibrate"]), int(it["enabled"]), now),
-            )
-        rows = conn.execute("SELECT * FROM routines ORDER BY time ASC, id ASC").fetchall()
-    db.log_action("web", "import_routines", "ok", f"imported {len(items)} routines")
-    return {"ok": True, "imported": len(items), "routines": [dict(r) for r in rows]}
 
 
 @router.post("/api/routines/{routine_id}/test")
@@ -889,49 +825,3 @@ async def sync_unified_schedule_to_band() -> Dict[str, Any]:
         "band_reminders": res["band_reminders"],
         "warnings": res["warnings"],
     }
-
-
-@router.post("/api/schedule/batch")
-async def batch_import_unified_schedule(req: UnifiedBatchReq) -> Dict[str, Any]:
-    try:
-        items = parse_batch_text(req.content)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if not items:
-        raise HTTPException(status_code=400, detail="没有可导入的日程")
-
-    now = now_str()
-    with db.transaction() as conn:
-        if req.replace_existing:
-            conn.execute("DELETE FROM routines")
-        for it in items:
-            mode = it["mode"]
-            wd = 96 if mode == "weekend" else 0
-            conn.execute(
-                """
-                INSERT INTO routines (
-                    time, end_time, title, message, mode, week_days,
-                    sync_calendar, sync_alarm, band_alarm_id, push_notify,
-                    notify_minutes_before, vibrate, enabled, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    it["time"],
-                    "",
-                    it["label"],
-                    it["message"],
-                    mode,
-                    wd,
-                    int(req.sync_calendar),
-                    int(req.sync_alarm),
-                    None,
-                    int(req.push_notify),
-                    5,
-                    int(req.vibrate),
-                    int(it["enabled"]),
-                    now,
-                ),
-            )
-
-    db.log_action("web", "schedule_batch", "ok", f"imported {len(items)} schedule items")
-    return {"ok": True, "imported": len(items)}

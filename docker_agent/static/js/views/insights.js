@@ -1,7 +1,8 @@
 import { loadOverview } from "./overview.js";
-import { renderDay, renderSleepWeek, taskDay } from "./day.js";
+import { renderLiveScreen, renderDay, renderSleepWeek, taskDay } from "./day.js";
 import {
   api,
+  ingest,
   closeModal,
   escapeHtml,
   fmtDurMin,
@@ -32,8 +33,15 @@ import {
   state,
 } from "../store.js";
 
+let screenExpiry;
 export function applyActivityCurrentUI(cur, streakSec) {
+  clearTimeout(screenExpiry);
+  renderLiveScreen(cur);
   if (!cur) return;
+  const age = Date.now() - Date.parse((cur.updated_at || "").replace(" ", "T"));
+  if (Number.isFinite(age) && age <= 45000) {
+    screenExpiry = setTimeout(() => renderLiveScreen(cur), 45001 - age);
+  }
   const label = cur.display_label || cur.app_name || "未知应用";
   const cat = cur.category || "neutral";
   const catText = CAT_TEXT[cat] || cat;
@@ -63,7 +71,7 @@ export function applyActivityCurrentUI(cur, streakSec) {
 
   if (streakSec != null) {
     const sc = document.getElementById("act-streak-chip");
-    sc.textContent = `摸鱼连续 ${streakSec}s`;
+    sc.textContent = `分心类连续 ${streakSec}s`;
     sc.className = "chip " + (streakSec > 0 ? "warn" : "");
   }
 }
@@ -76,7 +84,7 @@ export async function loadActivitySummary() {
     const dm = d.distraction_minutes || 0;
     const nm = d.neutral_minutes || 0;
     const tot = Math.max(0.1, fm + dm + nm);
-    const ratio = d.focus_ratio_percent == null ? "—" : d.focus_ratio_percent + "%";
+    const ratio = d.foreground_share_percent == null ? "—" : d.foreground_share_percent + "%";
     document.getElementById("m-focus-ratio").textContent = ratio;
     const pill = document.getElementById("nav-pill-focus");
     pill.hidden = ratio === "—";
@@ -488,7 +496,7 @@ export function renderDailyTimeline() {
   const sleepMin = wcs.sleep_min ?? 0;
 
   document.getElementById("kpi-active-val").textContent = activeMin > 0 ? fmtMins(activeMin) : "0m";
-  document.getElementById("kpi-focus-ratio").textContent = (focusMin + distMin) > 0 ? `专注度 ${wcs.focus_ratio_pct ?? "—"}%` : "暂无数据";
+  document.getElementById("kpi-focus-ratio").textContent = (focusMin + distMin + neutralMin) > 0 ? `专注类占比 ${Math.round(100 * focusMin / (focusMin + distMin + neutralMin))}%` : "暂无数据";
   const activeParts = [];
   if (focusMin > 0) activeParts.push(`专注 ${fmtMins(focusMin)}`);
   if (neutralMin > 0) activeParts.push(`中性 ${fmtMins(neutralMin)}`);
@@ -831,7 +839,7 @@ export function setChartMetric(m) {
 export async function collectSnapshotNow(btn, hooks = {}) {
   await withBtn(btn, "采集中...", async () => {
     try {
-      const d = await api("/api/monitor/collect", { method: "POST" });
+      const d = await ingest("snapshot", { monitor: true });
       hooks.applyBatteryUI?.(d.battery);
       hooks.applyStatsUI?.(d.stats);
       loadSnapshots();
@@ -915,7 +923,7 @@ export async function loadHealthMetrics() {
 export async function syncHealthFilesNow(btn = null, onLogs) {
   await withBtn(btn, "同步体征中...", async () => {
     try {
-      const d = await api("/api/band/health/sync?include_past=true&max_files=24", { method: "POST" });
+      const d = await ingest("health_files");
       if (d.overview) applyHealthOverviewUI(d.overview);
       const s = d.sync || {};
       showToast(

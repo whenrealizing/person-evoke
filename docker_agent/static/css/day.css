@@ -110,3 +110,21 @@ summary { padding:9px 0; }
 #plan-start { padding:40px 20px; text-align:center; }
 #plan-start p { margin:10px 0 20px; line-height:1.7; }
 #goals-list .empty-state { grid-column:1/-1; }
+
+.live-screen {
+  grid-column:1; min-width:0; display:flex; align-items:baseline; flex-wrap:wrap;
+  gap:5px 12px; font-size:14px; line-height:1.55; color:var(--text-2); overflow-wrap:anywhere;
+}
+.live-screen > :first-child { font-size:12px; font-weight:600; color:var(--muted); }
+.live-screen.active > :first-child { color:var(--mint); }
+.live-screen.active > :first-child::before {
+  content:""; display:inline-block; width:6px; height:6px; border-radius:50%;
+  background:currentColor; margin:0 7px 2px 0;
+}
+.live-screen strong { color:var(--text); }
+#live-screen-title:empty { display:none; }
+#live-screen-title { flex:1 1 16em; min-width:0; }
+#home-hero-stage .activity-clock { grid-row:1/4; }
+@media(max-width:680px) {
+  #home-hero-stage .activity-clock { grid-row:auto; }
+}

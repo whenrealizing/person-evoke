@@ -6,10 +6,11 @@ import sys
 from enum import Enum
 from typing import Any, Awaitable, Callable, Dict, Optional
 
+import httpx
 import typer
 
 from evoke.bridge_client import BridgeClient
-from evoke.config import require_band_creds
+from evoke.config import get_settings, require_band_creds
 from evoke.miwear import MiBandV2Session
 from evoke.utils import parse_hhmm
 
@@ -178,14 +179,21 @@ def cmd_notify(
     _run_band(uuid, auth_key, lambda b: b.send_notification(title, message, app_name))
 
 
+def _collect(kind: str, wait: float) -> None:
+    url = get_settings().evoke_web_url.rstrip("/") + "/api/ingest"
+    try:
+        response = httpx.post(url, json={"kind": kind, "wait": wait}, timeout=wait + 35)
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps(response.json()["data"], ensure_ascii=False))
+
+
 @app.command("stats")
-def cmd_stats(
-    wait: float = typer.Option(4.0, "--wait"),
-    uuid: Optional[str] = typer.Option(None, "--uuid"),
-    auth_key: Optional[str] = typer.Option(None, "--auth-key"),
-) -> None:
-    """Read live steps/calories/heart rate."""
-    _run_band(uuid, auth_key, lambda b: b.get_realtime_stats(wait))
+def cmd_stats(wait: float = typer.Option(4.0, "--wait", min=0, max=60)) -> None:
+    """Collect and persist a live snapshot through the platform."""
+    _collect("snapshot", wait)
 
 
 @app.command("alarms")
@@ -207,13 +215,9 @@ def cmd_reminders(
 
 
 @app.command("sync-all")
-def cmd_sync_all(
-    wait: float = typer.Option(2.5, "--wait"),
-    uuid: Optional[str] = typer.Option(None, "--uuid"),
-    auth_key: Optional[str] = typer.Option(None, "--auth-key"),
-) -> None:
-    """Sync all live state from the band."""
-    _run_band(uuid, auth_key, lambda b: b.sync_all_state(stats_wait_sec=wait))
+def cmd_sync_all(wait: float = typer.Option(2.5, "--wait", min=0, max=60)) -> None:
+    """Collect full band state through the platform."""
+    _collect("band_state", wait)
 
 
 @app.command("add-alarm")

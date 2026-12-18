@@ -64,7 +64,7 @@ export function renderReviewBundleUI() {
         <div class="kpi-sub">目标 ${cp.target_minutes ?? 60}m · 完成任务 ${(ft.completed_today || []).length} 项</div>
       </div>
       <div class="kpi-tile">
-        <div class="kpi-lbl"><span>学习 vs 创作屏幕</span><span class="chip blue">${scr.focus_ratio_percent == null ? "—" : scr.focus_ratio_percent + "%"}</span></div>
+        <div class="kpi-lbl"><span>学习与创作占前台时长</span><span class="chip blue">${scr.foreground_share_percent == null ? "—" : scr.foreground_share_percent + "%"}</span></div>
         <div class="kpi-num">${Math.round((scr.study_minutes || 0) + (scr.build_minutes || 0))}m</div>
         <div class="kpi-sub">创作 ${scr.build_minutes ?? 0}m · 学习 ${scr.study_minutes ?? 0}m · 分心 ${scr.distraction_minutes ?? 0}m</div>
       </div>

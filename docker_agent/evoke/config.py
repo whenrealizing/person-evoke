@@ -50,6 +50,9 @@ MODE_ALIASES: Dict[str, str] = {
     "custom": "custom",
 }
 
+DEFAULT_STUDY_APPS = "Books,微信读书,Obsidian,Notion,GoodNotes,Notability,Preview,Anki,Kindle,MarginNote"
+LEGACY_STUDY_APPS = DEFAULT_STUDY_APPS + ",ChatGPT,Claude,Gemini,Perplexity"
+
 DEFAULT_MONITOR_CONFIG: Dict[str, Any] = {
     "monitor_enabled": True,
     "monitor_interval_min": 15,
@@ -80,7 +83,7 @@ DEFAULT_MONITOR_CONFIG: Dict[str, Any] = {
     "overwork_alert_min": 90,
     "public_release_gap_days": 5,
     "auto_free_mode_enabled": True,
-    "study_app_keywords": "Books,微信读书,Obsidian,Notion,GoodNotes,Notability,Preview,Anki,Kindle,MarginNote,ChatGPT,Claude,Gemini,Perplexity",
+    "study_app_keywords": DEFAULT_STUDY_APPS,
     "study_url_keywords": "arxiv.org,docs.,scholar.google,wikipedia.org,coursera,udemy,developer.mozilla,medium.com,substack.com,leetcode,stackoverflow.com",
     "build_app_keywords": "Code,Cursor,Antigravity,Xcode,PyCharm,Terminal,iTerm2,Figma,Sketch,Pages,Keynote,Blender",
     "build_url_keywords": "github.com,gitlab.com,localhost,127.0.0.1,vercel.com,figma.com,linear.app",

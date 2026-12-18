@@ -8,59 +8,17 @@ from fastapi import APIRouter
 from evoke.db import db
 from evoke.miwear import MiBandV2Session
 from evoke.routers._common import run_band_op
-from evoke.schemas.band import HealthConfigReq, WorkoutCreateReq
+from evoke.schemas.band import HealthConfigReq
 from evoke.services.exceptions import DomainNotFoundError
 from evoke.services.health_service import (
-    create_workout,
     delete_workout,
     get_daily_rhythm_correlation,
     get_health_overview,
     get_workout_overview,
-    save_synced_health_data,
 )
 from evoke.state import event_bus
 
 router = APIRouter()
-
-
-@router.post("/api/band/health/sync")
-async def band_health_sync(include_past: bool = True, max_files: int = 24) -> Dict[str, Any]:
-    sync_res = await run_band_op(
-        "health_sync",
-        lambda band: band.sync_health_files(
-            include_past=include_past,
-            max_files=max(1, min(int(max_files), 60)),
-            keep_on_device=True,
-        ),
-    )
-    with db.connect() as conn:
-        saved = save_synced_health_data(conn, sync_res)
-        ov = get_health_overview(conn, days=7, limit=200)
-    event_bus.broadcast("health_synced", {"saved": saved, "overview": ov})
-    db.log_action(
-        "web",
-        "health_sync",
-        "ok",
-        f"files={sync_res.get('files_fetched')}/{sync_res.get('files_discovered')} "
-        f"daily={len(sync_res.get('daily_samples') or [])} "
-        f"manual={len(sync_res.get('manual_samples') or [])} "
-        f"sleep={len(sync_res.get('sleep_sessions') or [])}",
-    )
-    return {
-        "ok": True,
-        "sync": {
-            "files_discovered": sync_res.get("files_discovered"),
-            "files_selected": sync_res.get("files_selected"),
-            "files_fetched": sync_res.get("files_fetched"),
-            "daily_count": len(sync_res.get("daily_samples") or []),
-            "manual_count": len(sync_res.get("manual_samples") or []),
-            "sleep_count": len(sync_res.get("sleep_sessions") or []),
-            "parse_errors": sync_res.get("parse_errors") or [],
-            "latest": sync_res.get("latest"),
-        },
-        "saved": saved,
-        "overview": ov,
-    }
 
 
 @router.get("/api/health/metrics")
@@ -75,29 +33,6 @@ async def get_health_workouts(days: int = 7) -> Dict[str, Any]:
     with db.connect() as conn:
         ov = get_workout_overview(conn, days=days)
         return {"ok": True, **ov}
-
-
-@router.post("/api/health/workouts")
-async def create_health_workout(req: WorkoutCreateReq) -> Dict[str, Any]:
-    with db.connect() as conn:
-        w = create_workout(
-            conn,
-            started_at=req.started_at,
-            ended_at=req.ended_at,
-            duration_min=req.duration_min,
-            sport_type=req.sport_type,
-            title=req.title,
-            calories=req.calories,
-            distance_m=req.distance_m,
-            steps=req.steps,
-            avg_hr=req.avg_hr,
-            max_hr=req.max_hr,
-            source=req.source,
-            notes=req.notes,
-        )
-    db.log_action(req.source or "web", "workout_create", "ok", f"{w['title']} {w['duration_min']}m")
-    event_bus.broadcast("health_synced", {"workout": w})
-    return {"ok": True, "workout": w}
 
 
 @router.delete("/api/health/workouts/{workout_id}")

@@ -47,17 +47,3 @@ class UnifiedScheduleReq(BaseModel):
     push_notify: bool = True
     vibrate: bool = False
     enabled: bool = True
-
-
-class UnifiedBatchReq(BaseModel):
-    content: str
-    replace_existing: bool = False
-    sync_calendar: bool = True
-    sync_alarm: bool = False
-    push_notify: bool = True
-    vibrate: bool = False
-
-
-class IcsImportReq(BaseModel):
-    content: str
-    sync_to_band: bool = True

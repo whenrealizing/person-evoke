@@ -2,7 +2,7 @@ import { reveal } from "./motion.js";
 import { loadOverview } from "./views/overview.js";
 import { renderScreenActivity } from "./views/day.js";
 import { refreshTodayTimeline } from "./views/insights.js";
-import { api, backdropClose, closeModal, openModal, showToast, withBtn } from "./api.js";
+import { api, ingest, backdropClose, closeModal, openModal, showToast, withBtn } from "./api.js";
 import { parseLocation, syncBrowserUrl } from "./router.js";
 import { initSSE } from "./sse.js";
 import { state } from "./store.js";
@@ -235,7 +235,7 @@ async function syncAllBand(silent = false) {
   const btn = document.getElementById("btn-sync-all");
   await withBtn(btn, silent ? null : "同步中...", async () => {
     try {
-      const d = await api("/api/band/sync-all?wait=18.0");
+      const d = await ingest("band_state");
       applySyncData(d);
       loadSnapshots();
       loadHealthMetrics();
