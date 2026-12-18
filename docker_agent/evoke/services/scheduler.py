@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
-import json
 from typing import Dict, List, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -11,6 +10,8 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from evoke.bridge_client import BridgeClient
 from evoke.config import get_settings
 from evoke.db import db
+from evoke.services.activity_storage import record_mac_sample
+from evoke.services.storage_maintenance import maintain_storage
 from evoke.miwear import MiBandV2Session
 from evoke.services.band_manager import alert_band, band_manager
 from evoke.services.context_service import classify_mac_app, ingest_apple_shared_data, resolve_place_label
@@ -90,7 +91,6 @@ async def job_mac_context_poll() -> None:
     try:
         now = now_dt()
         now_s = now.strftime("%Y-%m-%d %H:%M:%S")
-        start_10s = (now - datetime.timedelta(seconds=10)).strftime("%Y-%m-%d %H:%M:%S")
         with db.connect() as conn:
             cfg = db.get_monitor_config(conn)
             mac_poll_enabled = bool(cfg.get("mac_monitor_enabled", True))
@@ -178,58 +178,15 @@ async def job_mac_context_poll() -> None:
                 ingest_apple_shared_data(conn_a, app_state.cached_apple_shared)
 
             if is_idle:
-                ev_type = "screen_lock" if screen_locked else "idle"
-                ev_title = "锁屏" if screen_locked else "电脑空闲"
-                conn_a.execute(
-                    """
-                    INSERT INTO telemetry_events (
-                        event_id, device_id, source, event_type, app_name, bundle_id,
-                        detail, category, location_label, started_at, ended_at, duration_sec, payload_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        f"mac_{ev_type}_{now_s}",
-                        "mac-local",
-                        "mac_bridge",
-                        ev_type,
-                        ev_title,
-                        "",
-                        f"idle={round(idle_sec)}s",
-                        "idle",
-                        location_label,
-                        start_10s,
-                        now_s,
-                        10,
-                        json.dumps({"idle_sec": idle_sec, "screen_locked": screen_locked}, ensure_ascii=False),
-                    ),
+                record_mac_sample(
+                    conn_a, now, "screen_lock" if screen_locked else "idle",
+                    "锁屏" if screen_locked else "电脑空闲", "", "idle", location_label,
+                    f"idle={round(idle_sec)}s", {"idle_sec": idle_sec, "screen_locked": screen_locked},
                 )
             elif display_label:
-                conn_a.execute(
-                    "INSERT INTO app_activity (created_at, app_name, bundle_id, category, duration_sec) VALUES (?, ?, ?, ?, 10)",
-                    (now_s, display_label, bundle_id, cat),
-                )
-                conn_a.execute(
-                    """
-                    INSERT INTO telemetry_events (
-                        event_id, device_id, source, event_type, app_name, bundle_id,
-                        detail, category, location_label, started_at, ended_at, duration_sec, payload_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        f"mac_app_{now_s}",
-                        "mac-local",
-                        "mac_bridge",
-                        "app_usage",
-                        display_label,
-                        bundle_id,
-                        (tab_title or tab_url)[:240],
-                        cat,
-                        location_label,
-                        start_10s,
-                        now_s,
-                        10,
-                        json.dumps({"app_name": app_name, "tab_title": tab_title, "tab_url": tab_url}, ensure_ascii=False),
-                    ),
+                record_mac_sample(
+                    conn_a, now, "app_usage", display_label, bundle_id, cat, location_label,
+                    (tab_title or tab_url)[:240], {"tab_title": tab_title, "tab_url": tab_url} if tab_url or tab_title else {},
                 )
 
         changed = (
@@ -518,6 +475,7 @@ def create_scheduler() -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler()
     common_opts = {"max_instances": 1, "coalesce": True, "misfire_grace_time": 30}
 
+    scheduler.add_job(maintain_storage, "interval", hours=6, next_run_time=now_dt(), id="storage_maintenance", **common_opts)
     scheduler.add_job(job_routine_scheduler, "interval", seconds=20, id="routine_scheduler", **common_opts)
     scheduler.add_job(job_mac_context_poll, "interval", seconds=10, id="mac_context_poll", **common_opts)
     scheduler.add_job(job_study_supervision, "interval", seconds=10, id="study_supervision", **common_opts)

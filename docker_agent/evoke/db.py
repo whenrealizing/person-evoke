@@ -285,6 +285,57 @@ _MIGRATIONS: Dict[str, tuple[str, ...]] = {
 }
 
 
+_STORAGE_SQL = """
+CREATE INDEX IF NOT EXISTS idx_app_created ON app_activity(created_at);
+CREATE INDEX IF NOT EXISTS idx_snapshot_created ON health_snapshots(created_at);
+CREATE INDEX IF NOT EXISTS idx_focus_start ON focus_sessions(started_at);
+CREATE INDEX IF NOT EXISTS idx_focus_end ON focus_sessions(ends_at);
+CREATE INDEX IF NOT EXISTS idx_usage_end ON telemetry_events(ended_at) WHERE event_type='app_usage';
+CREATE INDEX IF NOT EXISTS idx_mac_runs ON telemetry_events(device_id,started_at) WHERE source='mac_run';
+CREATE VIEW IF NOT EXISTS mac_activity_history AS
+    SELECT created_at,app_name,category,duration_sec FROM app_activity
+    UNION ALL
+    SELECT started_at,app_name,category,duration_sec FROM telemetry_events
+    WHERE device_id='mac-local' AND source='mac_run' AND event_type='app_usage';
+CREATE TABLE IF NOT EXISTS activity_days (
+    day TEXT PRIMARY KEY, dirty INTEGER NOT NULL DEFAULT 1, filtered INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS activity_labels (
+    id INTEGER PRIMARY KEY, device TEXT NOT NULL, state TEXT NOT NULL, title TEXT NOT NULL,
+    UNIQUE(device,state,title)
+);
+CREATE TABLE IF NOT EXISTS activity_daily (
+    day TEXT NOT NULL, label_id INTEGER NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY(day,label_id)
+) WITHOUT ROWID;
+CREATE VIEW IF NOT EXISTS activity_trends AS
+    SELECT d.day, l.device AS primary_device, l.title, l.state, d.seconds AS duration_sec
+    FROM activity_daily d JOIN activity_labels l ON d.label_id=l.id
+    JOIN activity_days a ON a.day=d.day WHERE a.dirty=0;
+CREATE TRIGGER IF NOT EXISTS invalidate_visibility AFTER UPDATE OF hidden ON devices
+WHEN OLD.hidden IS NOT NEW.hidden BEGIN UPDATE activity_days SET dirty=1; END;
+"""
+
+
+def _init_activity_storage(conn: sqlite3.Connection) -> None:
+    first = not conn.execute("SELECT 1 FROM sqlite_master WHERE name='activity_days'").fetchone()
+    conn.executescript("BEGIN IMMEDIATE;\n" + _STORAGE_SQL)
+    # Invalidation shares the writer's transaction, including late Apple imports and corrections.
+    for table, columns in (("telemetry_events", ("started_at",)), ("app_activity", ("created_at",)),
+                           ("health_snapshots", ("created_at",)), ("focus_sessions", ("started_at", "ends_at"))):
+        for op, refs in (("INSERT", ("NEW",)), ("DELETE", ("OLD",)), ("UPDATE", ("OLD", "NEW"))):
+            values = ",".join(f"(substr({ref}.{col},1,10))" for ref in refs for col in columns)
+            conn.execute(f"""CREATE TRIGGER IF NOT EXISTS dirty_{table}_{op} AFTER {op} ON {table}
+                BEGIN INSERT INTO activity_days(day) VALUES {values}
+                ON CONFLICT(day) DO UPDATE SET dirty=1,archived=0; END""")
+    if first:
+        conn.execute("""INSERT OR IGNORE INTO activity_days(day)
+            SELECT substr(started_at,1,10) FROM telemetry_events
+            UNION SELECT substr(created_at,1,10) FROM app_activity
+            UNION SELECT date_str FROM activity_segments""")
+    conn.commit()
+
+
 class Database:
     """SQLite database manager with WAL mode, busy timeout, and context helpers."""
 
@@ -337,6 +388,7 @@ class Database:
                 for col_def in cols:
                     with contextlib.suppress(sqlite3.OperationalError):
                         conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_def}")
+            _init_activity_storage(conn)
             purge_noisy_apple_telemetry(conn)
             for k, v in DEFAULT_MONITOR_CONFIG.items():
                 conn.execute(

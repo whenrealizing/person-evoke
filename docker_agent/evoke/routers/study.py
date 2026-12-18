@@ -8,6 +8,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, HTTPException
 
 from evoke.bridge_client import BridgeClient
+from evoke.services.activity_storage import day_bounds
 from evoke.db import db
 from evoke.miwear import MiBandV2Session
 from evoke.routers._common import run_band_op
@@ -197,12 +198,12 @@ async def activity_summary() -> Dict[str, Any]:
     with db.connect() as conn:
         cfg = db.get_monitor_config(conn)
         cat_rows = conn.execute(
-            "SELECT category, SUM(duration_sec) AS secs FROM app_activity WHERE created_at LIKE ? GROUP BY category",
-            (f"{today_prefix}%",),
+            "SELECT category, SUM(duration_sec) AS secs FROM mac_activity_history WHERE created_at >= ? AND created_at < ? GROUP BY category",
+            day_bounds(today_prefix),
         ).fetchall()
         top_rows = conn.execute(
-            "SELECT app_name, category, SUM(duration_sec) AS secs FROM app_activity WHERE created_at LIKE ? GROUP BY app_name, category ORDER BY secs DESC LIMIT 8",
-            (f"{today_prefix}%",),
+            "SELECT app_name, category, SUM(duration_sec) AS secs FROM mac_activity_history WHERE created_at >= ? AND created_at < ? GROUP BY app_name, category ORDER BY secs DESC LIMIT 8",
+            day_bounds(today_prefix),
         ).fetchall()
 
     cat_sec = {r["category"]: int(r["secs"] or 0) for r in cat_rows}

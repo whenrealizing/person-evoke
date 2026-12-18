@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from evoke.config import RPK_APP_ID, get_settings
+from evoke.services.activity_storage import day_bounds
 from evoke.db import db
 from evoke.schemas.agent import SceneApplyReq
 from evoke.schemas.study import FocusStartReq, FocusStopReq
@@ -45,8 +46,8 @@ def build_briefing_data(conn: sqlite3.Connection) -> Dict[str, Any]:
         (now.strftime("%Y-%m-%d %H:%M"),),
     ).fetchall()
     act_rows = conn.execute(
-        "SELECT category, SUM(duration_sec) AS secs FROM app_activity WHERE created_at LIKE ? GROUP BY category",
-        (f"{today_prefix}%",),
+        "SELECT category, SUM(duration_sec) AS secs FROM mac_activity_history WHERE created_at >= ? AND created_at < ? GROUP BY category",
+        day_bounds(today_prefix),
     ).fetchall()
     cat_sec = {r["category"]: int(r["secs"] or 0) for r in act_rows}
     focus_min = round(cat_sec.get("focus", 0) / 60, 1)

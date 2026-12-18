@@ -7,6 +7,7 @@ import sqlite3
 import urllib.parse
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from evoke.services.activity_storage import day_bounds, cached_segments, save_segments
 from evoke.db import db, is_ios_system_noise, purge_noisy_apple_telemetry
 from evoke.services.band_manager import band_manager
 from evoke.services.health_service import get_health_overview, upsert_device_row
@@ -291,6 +292,11 @@ def ingest_apple_shared_data(conn: sqlite3.Connection, shared: Dict[str, Any]) -
                 ended_at = excluded.ended_at,
                 duration_sec = excluded.duration_sec,
                 payload_json = excluded.payload_json
+            WHERE telemetry_events.app_name != excluded.app_name
+               OR telemetry_events.category != excluded.category
+               OR telemetry_events.ended_at != excluded.ended_at
+               OR telemetry_events.duration_sec != excluded.duration_sec
+               OR telemetry_events.payload_json != excluded.payload_json
             """,
             (
                 ev_id,
@@ -409,17 +415,17 @@ def enrich_devices_list(
 ) -> List[Dict[str, Any]]:
     now_dt_val = now_dt_val or now_dt()
     today_prefix = today_prefix or now_dt_val.strftime("%Y-%m-%d")
-    day_prefix = f"{today_prefix}%"
+    bounds = day_bounds(today_prefix)
 
     dev_rows = conn.execute("SELECT * FROM devices ORDER BY last_seen_at DESC").fetchall()
     te_rows = conn.execute(
         """
         SELECT device_id, event_type, app_name, bundle_id, category, started_at, ended_at, duration_sec
         FROM telemetry_events
-        WHERE started_at LIKE ? AND event_type != 'health'
+        WHERE started_at >= ? AND started_at < ? AND event_type != 'health'
         ORDER BY ended_at ASC, id ASC
         """,
-        (day_prefix,),
+        bounds,
     ).fetchall()
 
     earliest_mac_te: Optional[str] = None
@@ -430,13 +436,13 @@ def enrich_devices_list(
 
     if earliest_mac_te:
         aa_rows = conn.execute(
-            "SELECT created_at, app_name, category, duration_sec FROM app_activity WHERE created_at LIKE ? AND created_at < ? ORDER BY created_at ASC",
-            (day_prefix, earliest_mac_te),
+            "SELECT created_at, app_name, category, duration_sec FROM app_activity WHERE created_at >= ? AND created_at < ? AND created_at < ? ORDER BY created_at ASC",
+            (*bounds, earliest_mac_te),
         ).fetchall()
     else:
         aa_rows = conn.execute(
-            "SELECT created_at, app_name, category, duration_sec FROM app_activity WHERE created_at LIKE ? ORDER BY created_at ASC",
-            (day_prefix,),
+            "SELECT created_at, app_name, category, duration_sec FROM app_activity WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC",
+            bounds,
         ).fetchall()
 
     per_dev_intervals: Dict[str, List[Tuple[datetime.datetime, datetime.datetime]]] = {}
@@ -922,7 +928,13 @@ def analyze_timeline_segments(
 
 
 def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str, Any]:
-    day_prefix = f"{date_str}%"
+    bounds = day_bounds(date_str)
+    cached = cached_segments(conn, date_str)
+    if cached is not None:
+        rows, filtered = cached
+        return analyze_timeline_segments(conn, date_str, rows, filtered_short_count=filtered)
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     now_val = now_dt()
     day_start = datetime.datetime.strptime(date_str, "%Y-%m-%d")
     day_end = now_val if date_str == now_val.strftime("%Y-%m-%d") else (day_start + datetime.timedelta(days=1))
@@ -933,10 +945,10 @@ def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str,
     te_rows = conn.execute(
         """
         SELECT * FROM telemetry_events
-        WHERE started_at LIKE ? AND event_type != 'health'
+        WHERE started_at >= ? AND started_at < ? AND event_type != 'health'
         ORDER BY started_at ASC, id ASC
         """,
-        (day_prefix,),
+        bounds,
     ).fetchall()
 
     earliest_te_ts: Optional[str] = None
@@ -947,13 +959,13 @@ def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str,
 
     if earliest_te_ts:
         aa_rows = conn.execute(
-            "SELECT * FROM app_activity WHERE created_at LIKE ? AND created_at < ? ORDER BY created_at ASC, id ASC",
-            (day_prefix, earliest_te_ts),
+            "SELECT * FROM app_activity WHERE created_at >= ? AND created_at < ? AND created_at < ? ORDER BY created_at ASC, id ASC",
+            (*bounds, earliest_te_ts),
         ).fetchall()
     else:
         aa_rows = conn.execute(
-            "SELECT * FROM app_activity WHERE created_at LIKE ? ORDER BY created_at ASC, id ASC",
-            (day_prefix,),
+            "SELECT * FROM app_activity WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC, id ASC",
+            bounds,
         ).fetchall()
 
     raw_items: List[Dict[str, Any]] = []
@@ -1036,6 +1048,9 @@ def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str,
                 prev = dev_segs[-1]
                 gap = (it["start_dt"] - prev["end_dt"]).total_seconds()
                 max_gap = 180 if it["state"] == "idle_or_away" else 120
+                if dev_id == "mac-local":
+                    # Ten-second samples may drift slightly. Never bridge a missed poll.
+                    max_gap = 2
                 if (
                     prev["state"] == it["state"]
                     and prev["title"] == it["title"]
@@ -1044,10 +1059,7 @@ def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str,
                 ):
                     if it["end_dt"] > prev["end_dt"]:
                         prev["end_dt"] = it["end_dt"]
-                    prev["duration_sec"] = max(
-                        prev["duration_sec"] + it["duration_sec"],
-                        int((prev["end_dt"] - prev["start_dt"]).total_seconds()),
-                    )
+                    prev["duration_sec"] = int((prev["end_dt"] - prev["start_dt"]).total_seconds())
                     if it["detail"] and not prev["detail"]:
                         prev["detail"] = it["detail"]
                     continue
@@ -1095,7 +1107,9 @@ def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str,
                 clipped_segments.append(sub)
         else:
             dur_s = max(int(seg["duration_sec"]), int((seg["end_dt"] - seg["start_dt"]).total_seconds()))
-            if dur_s < 15:
+            # Keep even a single foreground sample. Short idle fragments are noise.
+            minimum = 1 if seg["primary_device"] == "mac-local" and seg["state"] != "idle_or_away" else 15
+            if dur_s < minimum:
                 filtered_short_count += 1
                 continue
             seg["duration_sec"] = dur_s
@@ -1104,14 +1118,14 @@ def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str,
     clipped_segments.sort(key=lambda x: (x["start_dt"], x["end_dt"]))
 
     snaps = conn.execute(
-        "SELECT created_at, steps, heart_rate_bpm, battery_percent FROM health_snapshots WHERE created_at LIKE ? ORDER BY created_at ASC",
-        (day_prefix,),
+        "SELECT created_at, steps, heart_rate_bpm, battery_percent FROM health_snapshots WHERE created_at >= ? AND created_at < ? ORDER BY created_at ASC",
+        bounds,
     ).fetchall()
     parsed_snaps = [(dt, dict(s)) for s in snaps if (dt := parse_ts_safe(s["created_at"])) is not None]
 
     focus_rows = conn.execute(
-        "SELECT title, started_at, ends_at FROM focus_sessions WHERE started_at LIKE ? OR ends_at LIKE ?",
-        (day_prefix, day_prefix),
+        "SELECT title, started_at, ends_at FROM focus_sessions WHERE (started_at >= ? AND started_at < ?) OR (ends_at >= ? AND ends_at < ?)",
+        bounds + bounds,
     ).fetchall()
     parsed_focus = [
         (s_dt, e_dt, str(f["title"] or ""))
@@ -1119,7 +1133,6 @@ def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str,
         if (s_dt := parse_ts_safe(f["started_at"])) is not None and (e_dt := parse_ts_safe(f["ends_at"])) is not None
     ]
 
-    conn.execute("DELETE FROM activity_segments WHERE date_str = ?", (date_str,))
     persisted_segs: List[Dict[str, Any]] = []
     for seg in clipped_segments:
         s_str = seg["start_dt"].strftime("%Y-%m-%d %H:%M:%S")
@@ -1147,27 +1160,6 @@ def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str,
         if focus_titles:
             meta["focus_task"] = focus_titles[0]
 
-        conn.execute(
-            """
-            INSERT INTO activity_segments (
-                date_str, started_at, ended_at, duration_sec, primary_device,
-                state, title, detail, location_label, confidence, meta_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                date_str,
-                s_str,
-                e_str,
-                dur,
-                seg["primary_device"],
-                seg["state"],
-                seg["title"],
-                seg["detail"],
-                seg["location_label"],
-                seg["confidence"],
-                json.dumps(meta, ensure_ascii=False),
-            ),
-        )
         persisted_segs.append(
             {
                 "date_str": date_str,
@@ -1184,6 +1176,7 @@ def rebuild_daily_timeline(conn: sqlite3.Connection, date_str: str) -> Dict[str,
                 "meta": meta,
             }
         )
+    save_segments(conn, date_str, persisted_segs, filtered_short_count)
     conn.commit()
     return analyze_timeline_segments(conn, date_str, persisted_segs, filtered_short_count=filtered_short_count)
 
@@ -1242,13 +1235,13 @@ def build_current_context(conn: sqlite3.Connection) -> Dict[str, Any]:
         presence = {**presence, "active_devices": active_device_ids}
 
     aa_rows = conn.execute(
-        "SELECT category, SUM(duration_sec) AS secs FROM app_activity WHERE created_at LIKE ? GROUP BY category",
-        (f"{today_prefix}%",),
+        "SELECT category, SUM(duration_sec) AS secs FROM mac_activity_history WHERE created_at >= ? AND created_at < ? GROUP BY category",
+        day_bounds(today_prefix),
     ).fetchall()
     aa_map = {r["category"]: int(r["secs"] or 0) for r in aa_rows}
     idle_row = conn.execute(
-        "SELECT SUM(duration_sec) AS secs FROM telemetry_events WHERE started_at LIKE ? AND event_type IN ('idle', 'screen_lock')",
-        (f"{today_prefix}%",),
+        "SELECT SUM(duration_sec) AS secs FROM telemetry_events WHERE started_at >= ? AND started_at < ? AND event_type IN ('idle', 'screen_lock')",
+        day_bounds(today_prefix),
     ).fetchone()
     idle_secs = int((idle_row["secs"] if idle_row else 0) or 0)
 

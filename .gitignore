@@ -30,3 +30,7 @@ __pycache__/
 docker_agent/static/vendor/
 node_modules/
 .DS_Store
+
+# Private local recovery snapshots and historical exports
+data/backups/
+data/archives/

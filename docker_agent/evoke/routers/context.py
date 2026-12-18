@@ -11,7 +11,6 @@ from evoke.bridge_client import BridgeClient
 from evoke.db import db
 from evoke.schemas.context import DeviceUpdateReq, IngestBatchReq, PlaceRuleReq
 from evoke.services.context_service import (
-    analyze_timeline_segments,
     build_current_context,
     enrich_devices_list,
     format_device_row,
@@ -94,26 +93,8 @@ async def update_device_meta(device_id: str, req: DeviceUpdateReq) -> Dict[str, 
 async def get_daily_timeline(date: Optional[str] = None, rebuild: bool = True) -> Dict[str, Any]:
     target_date = (date or "").strip() or now_dt().strftime("%Y-%m-%d")
     with db.connect() as conn:
-        if rebuild:
-            data = rebuild_daily_timeline(conn, target_date)
-            return {"ok": True, **data}
-        rows = conn.execute(
-            "SELECT * FROM activity_segments WHERE date_str = ? ORDER BY started_at ASC",
-            (target_date,),
-        ).fetchall()
-        if not rows:
-            data = rebuild_daily_timeline(conn, target_date)
-            return {"ok": True, **data}
-        raw_segs = []
-        for r in rows:
-            d = dict(r)
-            try:
-                d["meta"] = json.loads(d.pop("meta_json", "{}") or "{}")
-            except Exception:
-                d["meta"] = {}
-            raw_segs.append(d)
-        data = analyze_timeline_segments(conn, target_date, raw_segs, filtered_short_count=0)
-        return {"ok": True, **data}
+        # Both modes respect invalidation, including late device imports.
+        return {"ok": True, **rebuild_daily_timeline(conn, target_date)}
 
 
 @router.get("/api/context/stats")
@@ -123,25 +104,31 @@ async def get_context_stats(days: int = 7) -> Dict[str, Any]:
     start_dt = (now_val - datetime.timedelta(days=days_clamped - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     start_str = start_dt.strftime("%Y-%m-%d %H:%M:%S")
     with db.connect() as conn:
-        rebuild_daily_timeline(conn, now_val.strftime("%Y-%m-%d"))
+        days_to_refresh = conn.execute(
+            "SELECT day FROM activity_days WHERE dirty=1 AND day BETWEEN ? AND ?",
+            (start_str[:10], str(now_val.date())),
+        ).fetchall()
+        for row in days_to_refresh:
+            rebuild_daily_timeline(conn, row["day"])
+        period = (start_str[:10], str(now_val.date()))
         state_rows = conn.execute(
-            "SELECT state, SUM(duration_sec) AS secs FROM activity_segments WHERE started_at >= ? GROUP BY state",
-            (start_str,),
+            "SELECT state, SUM(duration_sec) AS secs FROM activity_trends WHERE day BETWEEN ? AND ? GROUP BY state",
+            period,
         ).fetchall()
         dev_rows = conn.execute(
-            "SELECT primary_device, SUM(duration_sec) AS secs FROM activity_segments WHERE started_at >= ? GROUP BY primary_device",
-            (start_str,),
+            "SELECT primary_device, SUM(duration_sec) AS secs FROM activity_trends WHERE day BETWEEN ? AND ? GROUP BY primary_device",
+            period,
         ).fetchall()
         top_rows = conn.execute(
             """
             SELECT title, state, primary_device, SUM(duration_sec) AS secs
-            FROM activity_segments
-            WHERE started_at >= ? AND state != 'idle_or_away'
+            FROM activity_trends
+            WHERE day BETWEEN ? AND ? AND state != 'idle_or_away'
             GROUP BY title, state, primary_device
             ORDER BY secs DESC
             LIMIT 15
             """,
-            (start_str,),
+            period,
         ).fetchall()
         health_rows = conn.execute(
             """

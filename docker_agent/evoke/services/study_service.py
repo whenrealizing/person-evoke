@@ -8,6 +8,7 @@ import sqlite3
 from typing import Any, Dict, Optional
 
 from evoke.config import RPK_APP_ID
+from evoke.services.activity_storage import day_bounds
 from evoke.db import db
 from evoke.schemas.study import FocusStartReq, FocusStopReq
 from evoke.services.band_manager import alert_band, band_manager
@@ -91,8 +92,8 @@ def build_rpk_state_payload(conn: sqlite3.Connection, alert_text: str = "") -> D
     )
     snap = conn.execute("SELECT battery_percent FROM health_snapshots ORDER BY id DESC LIMIT 1").fetchone()
     act_rows = conn.execute(
-        "SELECT category, SUM(duration_sec) AS secs FROM app_activity WHERE created_at LIKE ? GROUP BY category",
-        (f"{today_prefix}%",),
+        "SELECT category, SUM(duration_sec) AS secs FROM mac_activity_history WHERE created_at >= ? AND created_at < ? GROUP BY category",
+        day_bounds(today_prefix),
     ).fetchall()
     cat_sec = {r["category"]: int(r["secs"] or 0) for r in act_rows}
     focus_min = round(cat_sec.get("focus", 0) / 60, 1)
