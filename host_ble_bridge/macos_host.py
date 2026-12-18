@@ -83,22 +83,44 @@ def notify_macos(title: str, message: str, sound: str = "Glass") -> Dict[str, An
         return {"ok": False, "error": str(exc)}
 
 
+# NSWorkspace can retain the first foreground app in our long-lived asyncio
+# worker without a Cocoa run loop. Query a fresh process on each poll.
+_FRONTMOST_SCRIPT = """
+ObjC.import("AppKit");
+const app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+JSON.stringify([ObjC.unwrap(app.localizedName), ObjC.unwrap(app.bundleIdentifier), app.processIdentifier]);
+"""
+
+
+def _frontmost_app() -> Tuple[str, str, int]:
+    result = subprocess.run(
+        ["/usr/bin/osascript", "-l", "JavaScript", "-e", _FRONTMOST_SCRIPT],
+        capture_output=True, text=True, timeout=1.0, check=True,
+    )
+    name, bundle, pid = json.loads(result.stdout)
+    if not isinstance(name, str) or not name or not isinstance(pid, int) or pid <= 0:
+        raise ValueError("no_foreground_app")
+    return name, str(bundle or ""), pid
+
+
 def get_macos_active_window() -> Dict[str, Any]:
     if sys.platform != "darwin":
         return {"ok": False, "error": "unsupported_platform"}
     try:
-        from AppKit import NSWorkspace
-
-        app = NSWorkspace.sharedWorkspace().frontmostApplication()
-        if app is None:
-            return {"ok": True, "app_name": "", "bundle_id": "", "pid": 0, "tab_title": "", "tab_url": ""}
-        name = str(app.localizedName() or "")
-        tab_title, tab_url = get_macos_browser_tab(name)
+        name, bundle, pid = _frontmost_app()
+        tab_title, tab_url = "", ""
+        if name in _CHROMIUM_BROWSERS or name == "Safari":
+            tab_title, tab_url = get_macos_browser_tab(name)
+            # Browser scripting can take long enough for the user to switch.
+            current = _frontmost_app()
+            if current[2] != pid:
+                name, bundle, pid = current
+                tab_title, tab_url = "", ""
         return {
             "ok": True,
             "app_name": name,
-            "bundle_id": str(app.bundleIdentifier() or ""),
-            "pid": int(app.processIdentifier() or 0),
+            "bundle_id": bundle,
+            "pid": pid,
             "tab_title": tab_title,
             "tab_url": tab_url,
         }

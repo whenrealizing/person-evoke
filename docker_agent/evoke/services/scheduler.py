@@ -117,6 +117,7 @@ async def job_mac_context_poll() -> None:
                     db.log_action("agent_supervisor", "apple_shared_sync", "error", str(exc))
 
         if not win.get("ok"):
+            app_state.current_mac_app = {}
             return
 
         app_name = str(win.get("app_name") or "")
