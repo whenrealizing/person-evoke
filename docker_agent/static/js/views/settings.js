@@ -82,17 +82,8 @@ export async function loadMonitorConfig(markSceneButtons) {
   try {
     const d = await api("/api/monitor/config");
     const c = d.config;
-    document.getElementById("cfg-mon-en").checked = !!c.monitor_enabled;
-    document.getElementById("cfg-study-en").checked = !!c.study_supervision_enabled;
-    document.getElementById("cfg-interval").value = c.monitor_interval_min;
-    document.getElementById("cfg-cooldown").value = c.alert_cooldown_min;
-    document.getElementById("cfg-bat-low").value = c.battery_low_threshold;
-    document.getElementById("cfg-hr-hi").value = c.hr_high_threshold;
-    document.getElementById("cfg-hr-lo").value = c.hr_low_threshold;
-    document.getElementById("cfg-sed-min").value = c.sedentary_alert_min;
-    document.getElementById("cfg-act-start").value = c.active_hours_start;
-    document.getElementById("cfg-act-end").value = c.active_hours_end;
-
+    document.getElementById("device-rhythm").textContent =
+      `核心专注 ${c.core_focus_target_min ?? 60} 分钟 · 目标入睡 ${c.bedtime_target || "—"} · 监测时段 ${c.active_hours_start} – ${c.active_hours_end}`;
     document.getElementById("cfg-mac-en").checked = c.mac_monitor_enabled !== false;
     document.getElementById("cfg-hud-en").checked = c.music_hud_enabled !== false;
     document.getElementById("cfg-grace-sec").value = c.distraction_grace_sec ?? 30;
@@ -101,91 +92,18 @@ export async function loadMonitorConfig(markSceneButtons) {
     document.getElementById("cfg-url-whitelist").value = c.focus_url_whitelist || "";
     document.getElementById("cfg-url-blacklist").value = c.distraction_url_blacklist || "";
 
-    document.getElementById("cfg-w-city").value = c.weather_city || "Beijing";
-    document.getElementById("cfg-w-auto").checked = c.weather_auto_sync !== false;
-    document.getElementById("w-city").textContent = c.weather_city || "Beijing";
+    const wCityEl = document.getElementById("w-city");
+    if (wCityEl) wCityEl.textContent = c.weather_city || "Beijing";
     if (c.active_scene) markSceneButtons?.(c.active_scene);
+    window.renderAllRuleTagEditors?.();
   } catch (_) {}
-}
-
-export async function saveMonitorConfig(btn) {
-  await withBtn(btn, "保存中...", async () => {
-    try {
-      await api("/api/monitor/config", {
-        method: "PUT",
-        body: JSON.stringify({
-          monitor_enabled: document.getElementById("cfg-mon-en").checked,
-          study_supervision_enabled: document.getElementById("cfg-study-en").checked,
-          monitor_interval_min: Number(document.getElementById("cfg-interval").value),
-          alert_cooldown_min: Number(document.getElementById("cfg-cooldown").value),
-          battery_low_threshold: Number(document.getElementById("cfg-bat-low").value),
-          hr_high_threshold: Number(document.getElementById("cfg-hr-hi").value),
-          hr_low_threshold: Number(document.getElementById("cfg-hr-lo").value),
-          sedentary_alert_min: Number(document.getElementById("cfg-sed-min").value),
-          active_hours_start: document.getElementById("cfg-act-start").value,
-          active_hours_end: document.getElementById("cfg-act-end").value,
-        }),
-      });
-      showToast("后台监控规则已保存", "ok");
-    } catch (e) {
-      showToast("保存失败: " + e.message, "err");
-    }
-  });
-}
-
-export async function saveDistractionRules(btn, onUpdated) {
-  await withBtn(btn, "保存中...", async () => {
-    try {
-      await api("/api/monitor/config", {
-        method: "PUT",
-        body: JSON.stringify({
-          mac_monitor_enabled: document.getElementById("cfg-mac-en").checked,
-          music_hud_enabled: document.getElementById("cfg-hud-en").checked,
-          distraction_grace_sec: Number(document.getElementById("cfg-grace-sec").value || 30),
-          focus_whitelist: document.getElementById("cfg-whitelist").value,
-          distraction_blacklist: document.getElementById("cfg-blacklist").value,
-          focus_url_whitelist: document.getElementById("cfg-url-whitelist").value,
-          distraction_url_blacklist: document.getElementById("cfg-url-blacklist").value,
-        }),
-      });
-      closeModal("modal-distract-rules");
-      showToast("防摸鱼规则已生效", "ok");
-      onUpdated?.();
-    } catch (e) {
-      showToast("保存失败: " + e.message, "err");
-    }
-  });
-}
-
-export async function saveWeatherPrefs(btn, applyWeatherUI) {
-  await withBtn(btn, "同步中...", async () => {
-    try {
-      const city = document.getElementById("cfg-w-city").value.trim() || "Beijing";
-      const auto = document.getElementById("cfg-w-auto").checked;
-      await api("/api/monitor/config", { method: "PUT", body: JSON.stringify({ weather_auto_sync: auto }) });
-      const d = await api("/api/band/weather/sync", { method: "POST", body: JSON.stringify({ city }) });
-      if (d.weather) applyWeatherUI?.(d.weather);
-      showToast(`天气城市已设为 ${city} 并已同步手环`, "ok");
-    } catch (e) {
-      showToast("天气设置失败: " + e.message, "err");
-    }
-  });
 }
 
 export function applyHealthConfigToForm(cfg) {
   if (!cfg) return;
-  if (cfg.spo2) {
-    document.getElementById("hcfg-spo2-mode").value = String(cfg.spo2.mode ?? 0);
-    document.getElementById("hcfg-spo2-low").value = cfg.spo2.alarm_low_enabled ? String(cfg.spo2.alarm_low_threshold || 90) : "0";
-  }
-  if (cfg.stress) {
-    document.getElementById("hcfg-stress-all").checked = !!cfg.stress.all_day_tracking;
-    document.getElementById("hcfg-stress-relax").checked = !!cfg.stress.relax_reminder_enabled;
-  }
-  if (cfg.heart_rate) {
-    document.getElementById("hcfg-hr-interval").value = cfg.heart_rate.enabled ? String(cfg.heart_rate.interval ?? 0) : "-1";
-    document.getElementById("hcfg-hr-adv").checked = !!cfg.heart_rate.advanced_sleep_monitoring;
-  }
+  const status = value => value == null ? "未知" : value ? "开启" : "关闭";
+  document.getElementById("device-health").textContent =
+    `心率 ${status(cfg.heart_rate?.enabled)} · 血氧 ${status(cfg.spo2?.mode)} · 压力 ${status(cfg.stress?.all_day_tracking)}`;
 }
 
 export async function loadHealthConfig(btn = null) {
@@ -200,56 +118,10 @@ export async function loadHealthConfig(btn = null) {
   });
 }
 
-export async function saveHealthConfig(btn = null) {
-  await withBtn(btn, "写入中...", async () => {
-    try {
-      const hrIv = Number(document.getElementById("hcfg-hr-interval").value);
-      const spLow = Number(document.getElementById("hcfg-spo2-low").value);
-      const payload = {
-        spo2_mode: Number(document.getElementById("hcfg-spo2-mode").value),
-        spo2_alarm_low_enabled: spLow > 0,
-        spo2_alarm_low_threshold: spLow > 0 ? spLow : undefined,
-        stress_all_day: document.getElementById("hcfg-stress-all").checked,
-        stress_relax_reminder: document.getElementById("hcfg-stress-relax").checked,
-        hr_enabled: hrIv >= 0,
-        hr_interval: hrIv >= 0 ? hrIv : undefined,
-        hr_advanced_sleep: document.getElementById("hcfg-hr-adv").checked,
-      };
-      const d = await api("/api/band/health/config", { method: "PUT", body: JSON.stringify(payload) });
-      applyHealthConfigToForm(d.config);
-      showToast("手环监测开关已写入生效", "ok");
-      loadLogs();
-    } catch (e) {
-      showToast("写入体征配置失败: " + e.message, "err");
-    }
-  });
-}
-
-export function renderDayTimeline() {
-  const on = document.getElementById("sed-on").checked;
-  const loff = document.getElementById("sed-lunch-off").checked;
-  const s = toMins(document.getElementById("sed-start").value);
-  const e = toMins(document.getElementById("sed-end").value);
-  const ls = toMins(document.getElementById("sed-lunch-start").value);
-  const le = toMins(document.getElementById("sed-lunch-end").value);
-  const act = document.getElementById("day-bar-active");
-  const lunch = document.getElementById("day-bar-lunch");
-  act.style.left = `${(s / 1440) * 100}%`;
-  act.style.width = `${on && e > s ? ((e - s) / 1440) * 100 : 0}%`;
-  lunch.style.left = `${(ls / 1440) * 100}%`;
-  lunch.style.width = `${on && loff && le > ls ? ((le - ls) / 1440) * 100 : 0}%`;
-}
-
 export function applySedentaryToForm(s) {
   if (!s) return;
-  document.getElementById("sed-on").checked = !!s.on;
-  document.getElementById("sed-start").value = s.start_time || "09:00";
-  document.getElementById("sed-end").value = s.end_time || "18:30";
-  document.getElementById("sed-lunch-off").checked = !!s.no_disturb_lunch;
-  document.getElementById("sed-lunch-start").value = s.lunch_start || "12:00";
-  document.getElementById("sed-lunch-end").value = s.lunch_end || "14:00";
-  document.getElementById("sed-stretch").value = s.stretch_guide ? String(s.stretch_guide) : "";
-  renderDayTimeline();
+  document.getElementById("device-sedentary").textContent =
+    s.on ? `久坐提醒 ${s.start_time} – ${s.end_time}` : "久坐提醒已关闭";
 }
 
 export async function loadSedentary(btn = null) {
@@ -260,29 +132,6 @@ export async function loadSedentary(btn = null) {
       if (btn) showToast("已同步久坐设置", "ok");
     } catch (e) {
       if (btn) showToast("读取失败: " + e.message, "err");
-    }
-  });
-}
-
-export async function saveSedentary(btn) {
-  await withBtn(btn, "写入中...", async () => {
-    try {
-      const sv = document.getElementById("sed-stretch").value;
-      await api("/api/band/sedentary", {
-        method: "PUT",
-        body: JSON.stringify({
-          on: document.getElementById("sed-on").checked,
-          start_time: document.getElementById("sed-start").value,
-          end_time: document.getElementById("sed-end").value,
-          no_disturb_lunch: document.getElementById("sed-lunch-off").checked,
-          lunch_start: document.getElementById("sed-lunch-start").value,
-          lunch_end: document.getElementById("sed-lunch-end").value,
-          stretch_guide: sv ? Number(sv) : null,
-        }),
-      });
-      showToast("久坐提醒已写入手环", "ok");
-    } catch (e) {
-      showToast("保存失败: " + e.message, "err");
     }
   });
 }

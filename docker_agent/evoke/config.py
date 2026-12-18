@@ -74,6 +74,16 @@ DEFAULT_MONITOR_CONFIG: Dict[str, Any] = {
     "weather_lon": 116.4074,
     "weather_auto_sync": True,
     "active_scene": "daily",
+    "core_focus_target_min": 60,
+    "bedtime_target": "23:30",
+    "inactivity_nudge_min": 25,
+    "overwork_alert_min": 90,
+    "public_release_gap_days": 5,
+    "auto_free_mode_enabled": True,
+    "study_app_keywords": "Books,微信读书,Obsidian,Notion,GoodNotes,Notability,Preview,Anki,Kindle,MarginNote,ChatGPT,Claude,Gemini,Perplexity",
+    "study_url_keywords": "arxiv.org,docs.,scholar.google,wikipedia.org,coursera,udemy,developer.mozilla,medium.com,substack.com,leetcode,stackoverflow.com",
+    "build_app_keywords": "Code,Cursor,Antigravity,Xcode,PyCharm,Terminal,iTerm2,Figma,Sketch,Pages,Keynote,Blender",
+    "build_url_keywords": "github.com,gitlab.com,localhost,127.0.0.1,vercel.com,figma.com,linear.app",
 }
 
 

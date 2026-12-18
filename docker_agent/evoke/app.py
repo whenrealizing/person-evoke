@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from evoke.config import STATIC_DIR
 from evoke.db import db
-from evoke.routers import agent, band, context, health, schedule, study, system
+from evoke.routers import agent, band, context, goals, health, reviews, schedule, study, system
 from evoke.services.agent_service import on_band_event
 from evoke.services.band_manager import band_manager
 from evoke.services.exceptions import DomainNotFoundError, DomainValidationError
@@ -47,6 +47,7 @@ def create_app(db_path: Optional[Path] = None, enable_scheduler: bool = True) ->
         return JSONResponse(status_code=404, content={"detail": str(exc)})
 
     if STATIC_DIR.exists():
+        application.add_api_route("/static/index.html", system.index, include_in_schema=False)
         application.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     for r in (
@@ -57,6 +58,8 @@ def create_app(db_path: Optional[Path] = None, enable_scheduler: bool = True) ->
         study.router,
         context.router,
         agent.router,
+        goals.router,
+        reviews.router,
     ):
         application.include_router(r)
 

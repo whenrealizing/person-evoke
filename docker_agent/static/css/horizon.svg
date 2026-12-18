@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 360" preserveAspectRatio="none">
+ <defs>
+  <radialGradient id="sky" cx="64%" cy="79%" r="73%">
+   <stop stop-color="#ffbd79"/><stop offset=".32" stop-color="#bb775e"/><stop offset=".64" stop-color="#574459"/><stop offset="1" stop-color="#212638"/>
+  </radialGradient>
+  <linearGradient id="mist" x2="0" y2="1"><stop stop-color="#674754"/><stop offset="1" stop-color="#efaa78"/></linearGradient>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h700v360H0z"/>
+ <path fill="url(#mist)" d="M0 155l100 17 72 32 66-16 67 29 46 9 60 29 46-8 51-16 22 4 48-19 50-5 72-43v192H0Z"/>
+ <path fill="#534152" d="M0 193l115-17 68 32 46 5 70 29 96 15 39 17 87-19 38-19 33-8 47-21 61-17v170H0Z"/>
+ <path fill="#343044" d="M0 191l134 11 57 16 22 15 49 6 38 18 85 16 48 18 66-9 95-35 26-1 80-35v149H0Z"/>
+ <path fill="#222538" d="M0 231l182 21 76 26 54-2 85 21 54 9 69-15 36-14 59-6 45-23 40-9v121H0Z"/>
+ <path fill="#171c29" d="M0 251l200 37 66 3 89 27 55 11 100-12 94-28 96-19v90H0Z"/>
+ <g fill="#ffedd7"><circle cx="290" cy="62" r="1.3"/><circle cx="610" cy="85" r="1.5"/><circle cx="552" cy="39" r="1"/><circle cx="234" cy="128" r="1"/><circle cx="660" cy="135" r="1"/><circle cx="348" cy="29" r="1"/></g>
+</svg>

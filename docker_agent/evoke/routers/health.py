@@ -8,8 +8,16 @@ from fastapi import APIRouter
 from evoke.db import db
 from evoke.miwear import MiBandV2Session
 from evoke.routers._common import run_band_op
-from evoke.schemas.band import HealthConfigReq
-from evoke.services.health_service import get_health_overview, save_synced_health_data
+from evoke.schemas.band import HealthConfigReq, WorkoutCreateReq
+from evoke.services.exceptions import DomainNotFoundError
+from evoke.services.health_service import (
+    create_workout,
+    delete_workout,
+    get_daily_rhythm_correlation,
+    get_health_overview,
+    get_workout_overview,
+    save_synced_health_data,
+)
 from evoke.state import event_bus
 
 router = APIRouter()
@@ -60,6 +68,53 @@ async def get_health_metrics(days: int = 7, limit: int = 200) -> Dict[str, Any]:
     with db.connect() as conn:
         ov = get_health_overview(conn, days=days, limit=limit)
         return {"ok": True, **ov}
+
+
+@router.get("/api/health/workouts")
+async def get_health_workouts(days: int = 7) -> Dict[str, Any]:
+    with db.connect() as conn:
+        ov = get_workout_overview(conn, days=days)
+        return {"ok": True, **ov}
+
+
+@router.post("/api/health/workouts")
+async def create_health_workout(req: WorkoutCreateReq) -> Dict[str, Any]:
+    with db.connect() as conn:
+        w = create_workout(
+            conn,
+            started_at=req.started_at,
+            ended_at=req.ended_at,
+            duration_min=req.duration_min,
+            sport_type=req.sport_type,
+            title=req.title,
+            calories=req.calories,
+            distance_m=req.distance_m,
+            steps=req.steps,
+            avg_hr=req.avg_hr,
+            max_hr=req.max_hr,
+            source=req.source,
+            notes=req.notes,
+        )
+    db.log_action(req.source or "web", "workout_create", "ok", f"{w['title']} {w['duration_min']}m")
+    event_bus.broadcast("health_synced", {"workout": w})
+    return {"ok": True, "workout": w}
+
+
+@router.delete("/api/health/workouts/{workout_id}")
+async def delete_health_workout(workout_id: int) -> Dict[str, Any]:
+    with db.connect() as conn:
+        ok = delete_workout(conn, workout_id)
+    if not ok:
+        raise DomainNotFoundError(f"Workout {workout_id} not found")
+    event_bus.broadcast("health_synced", {"deleted_workout_id": workout_id})
+    return {"ok": True, "deleted_id": workout_id}
+
+
+@router.get("/api/insights/rhythm")
+async def get_insights_rhythm(date: str = "") -> Dict[str, Any]:
+    with db.connect() as conn:
+        res = get_daily_rhythm_correlation(conn, date_str=date or None)
+        return {"ok": True, **res}
 
 
 @router.get("/api/band/health/config")

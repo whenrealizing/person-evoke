@@ -1,3 +1,4 @@
+import { taskDay } from "./day.js";
 import {
   api,
   closeModal,
@@ -48,7 +49,7 @@ export function switchSchedSub(sub) {
   setScheduleFilter(map[sub] || "all");
 }
 
-function _matchesDayOffset(it, dayOffset = 0) {
+export function matchesDayOffset(it, dayOffset = 0) {
   if (!it.enabled) return false;
   const d = new Date();
   d.setDate(d.getDate() + dayOffset);
@@ -79,11 +80,11 @@ export function computeScheduleLiveStates(items) {
     const startMin = parseTimeMin(it.time);
     if (startMin === null) continue;
     const defaultDur = (it.kind === "event" || it.kind === "band_reminder") ? 60 : 45;
-    let endMin = it.end_time ? parseTimeMin(it.end_time) : (startMin + defaultDur);
+    let endMin = it.end_time ? parseTimeMin(it.end_time.slice(-5)) : (startMin + defaultDur);
     if (endMin === null) endMin = startMin + defaultDur;
     if (endMin <= startMin) endMin += 1440;
 
-    if (_matchesDayOffset(it, 0)) {
+    if (matchesDayOffset(it, 0)) {
       if (nowMin >= startMin && nowMin < endMin) {
         const total = Math.max(1, endMin - startMin);
         const remainMin = endMin - nowMin;
@@ -97,7 +98,7 @@ export function computeScheduleLiveStates(items) {
         byUid.set(it.uid, { status: "done" });
       }
     }
-    if (_matchesDayOffset(it, 1)) {
+    if (matchesDayOffset(it, 1)) {
       nextTomorrow.push({ item: it, waitMin: (1440 - nowMin) + startMin });
     }
   }
@@ -113,13 +114,41 @@ export function computeScheduleLiveStates(items) {
     nextTomorrow.sort((a, b) => a.waitMin - b.waitMin);
     const pick = nextTomorrow[0];
     const info = { status: "next", waitMin: pick.waitMin, isTomorrow: true };
-    byUid.set(pick.item.uid, info);
+    if (!byUid.has(pick.item.uid)) byUid.set(pick.item.uid, info);
     nextItem = { item: pick.item, info };
   }
   return { byUid, nowItem, nextItem };
 }
 
+export function renderAgenda() {
+  const today = todayDateStr();
+  const rows = state.scheduleItems.filter(it => matchesDayOffset(it)).map(it => ({
+    time:it.time, title:it.title, kind:"日程",
+  }));
+  const scheduleCount = rows.length;
+  const tasks = [...state.tasks.values()].filter(t => taskDay(t) === today);
+  const pending = tasks.filter(t => t.status !== "completed");
+  document.getElementById("plan-date").textContent = new Date().toLocaleDateString("zh-CN", {
+    month: "long", day: "numeric", weekday: "long",
+  });
+  document.getElementById("plan-daily").textContent =
+    `${scheduleCount} 项日程 · ${tasks.length && !pending.length ? "待办已完成" : pending.length + " 项待办"}`;
+  for (const t of pending) {
+    rows.push({time:t.scheduled_time?.slice(11,16) || t.deadline?.slice(11,16) || "全天",
+      title:t.title, project:t.project_title, kind:t.scheduled_time || !t.deadline ? "待办" : "截止"});
+  }
+  const agenda = document.getElementById("today-agenda");
+  agenda.replaceChildren();
+  for (const r of rows.sort((a,b) => (a.time || "").localeCompare(b.time || ""))) {
+    const row = document.createElement("div");
+    row.innerHTML = `<time>${escapeHtml(r.time)}</time><span>${escapeHtml(r.title)}${r.project ? `<small>${escapeHtml(r.project)}</small>` : ""}</span><small>${r.kind}</small>`;
+    agenda.append(row);
+  }
+  if (!rows.length) agenda.textContent = "今天还没有安排";
+}
+
 export function renderUnifiedSchedule() {
+  renderAgenda();
   const s = state.scheduleSummary || {};
   const live = computeScheduleLiveStates(state.scheduleItems);
   const alarmEl = document.getElementById("sched-stat-alarm");
@@ -154,7 +183,7 @@ export function renderUnifiedSchedule() {
   if (!listEl) return;
   const f = state.scheduleFilter || "all";
   const filtered = state.scheduleItems.filter((it) => {
-    if (f === "today") return _matchesDayOffset(it, 0);
+    if (f === "today") return matchesDayOffset(it, 0);
     if (f === "recurring") return it.kind === "recurring";
     if (f === "event") return it.kind === "event" || it.kind === "band_reminder";
     if (f === "alarm") return !!it.sync_alarm || it.kind === "band_alarm";
@@ -185,9 +214,6 @@ export function renderUnifiedSchedule() {
       it.sync_alarm ? `<span class="chip warn">🔔 硬件闹钟</span>` : "",
       it.push_notify ? `<span class="chip ok">📲 推送${it.vibrate ? "+震" : ""}</span>` : "",
     ].filter(Boolean).join("");
-    const canToggle = it.kind !== "band_reminder";
-    const canTest = it.kind === "recurring";
-    const uidEsc = escapeHtml(it.uid);
     return `
       <div class="row-card ${cardCls}" style="${it.enabled ? "" : "opacity:0.5;"}">
         <div class="row" style="gap: 12px; flex:1; min-width:0; align-items:flex-start;">
@@ -202,15 +228,10 @@ export function renderUnifiedSchedule() {
             ${it.message ? `<div class="card-sub" style="margin-top:4px;">${escapeHtml(it.message)}${it.location ? ` · 📍${escapeHtml(it.location)}` : ""}</div>` : ""}
           </div>
         </div>
-        <div class="row" style="gap:5px; flex-shrink:0;">
-          ${canToggle ? `<label class="switch"><input type="checkbox" ${it.enabled ? "checked" : ""} onchange="toggleUnifiedSchedule('${uidEsc}', this.checked)" /><span class="switch-slider"></span></label>` : ""}
-          ${canTest ? `<button class="btn btn-sm" onclick="testUnifiedSchedule(${it.id})">测试</button>` : ""}
-          <button class="btn btn-sm" onclick="openScheduleModal('${uidEsc}')">编辑</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteUnifiedSchedule('${uidEsc}')">删</button>
-        </div>
+        ${!it.enabled ? '<span class="chip">已关闭</span>' : ""}
         ${st === "now" ? `<div class="sched-now-bar"><i style="width:${info.pct}%;"></i></div>` : ""}
       </div>`;
-  }).join("") || `<div class="empty-state">当前筛选下暂无日程，点击右上角「+ 新建日程」添加</div>`;
+  }).join("") || `<div class="empty-state">当前筛选下暂无日程</div>`;
 }
 
 export async function loadUnifiedSchedule(includeBand = false, onUpdated) {
@@ -223,6 +244,7 @@ export async function loadUnifiedSchedule(includeBand = false, onUpdated) {
     state.reminders.clear();
     for (const r of (d.band_reminders || [])) state.reminders.set(r.id, r);
     renderUnifiedSchedule();
+    renderAgentAlarmStatus(state.scheduleItems);
     onUpdated?.();
     if (d.band_warning && includeBand) showToast("读取手环部分警告: " + d.band_warning, "warn");
   } catch (e) {
@@ -427,6 +449,102 @@ export async function submitIcsImport(btn, hooks = {}) {
       hooks.refreshHealth?.();
     } catch (e) {
       showToast("导入失败: " + e.message, "err");
+    }
+  });
+}
+
+const AGENT_ALARM_PRESETS = {
+  plan: {
+    title: "Agent 每日计划",
+    defaultTime: "09:00",
+    mode: "everyday",
+    message: "打开 Antigravity / Codex，让 Agent 查看近期数据并同步今日计划",
+  },
+  review: {
+    title: "Agent 每日复盘",
+    defaultTime: "22:00",
+    mode: "everyday",
+    message: "打开 Antigravity / Codex，让 Agent 复盘今天表现并锁定明日第一步",
+  },
+  goal_align: {
+    title: "Agent 目标方向校准",
+    defaultTime: "20:00",
+    mode: "weekend",
+    message: "和 Agent 回顾本周数据，校准长期方向与月度项目优先级",
+  },
+};
+
+export function renderAgentAlarmStatus(items = state.scheduleItems || []) {
+  for (const [key, preset] of Object.entries(AGENT_ALARM_PRESETS)) {
+    const match = items.find((x) => (x.title || "").includes(preset.title) && x.enabled);
+    const statusEl = document.getElementById(`agent-alarm-status-${key}`);
+    const timeInp = document.getElementById(`agent-alarm-time-${key}`);
+    if (statusEl) {
+      if (match) {
+        statusEl.textContent = `已开启 · ${match.time}${match.sync_alarm ? " (手环震动)" : ""}`;
+        statusEl.className = "chip ok";
+      } else {
+        statusEl.textContent = "未设定";
+        statusEl.className = "chip";
+      }
+    }
+    if (timeInp && match && match.time) {
+      timeInp.value = match.time;
+    }
+  }
+
+  const wbAlarmEl = document.getElementById("wb-agent-alarms-summary");
+  if (wbAlarmEl) {
+    const planItem = items.find((x) => (x.title || "").includes("Agent 每日计划") && x.enabled);
+    const revItem = items.find((x) => (x.title || "").includes("Agent 每日复盘") && x.enabled);
+    const parts = [];
+    if (planItem) parts.push(`计划 ${planItem.time}`);
+    if (revItem) parts.push(`复盘 ${revItem.time}`);
+    wbAlarmEl.textContent = parts.length ? parts.join(" · ") : "去设 Agent 闹钟";
+  }
+}
+
+export async function setupAgentAlarm(kind, btn, hooks = {}) {
+  const preset = AGENT_ALARM_PRESETS[kind];
+  if (!preset) return;
+  const timeInp = document.getElementById(`agent-alarm-time-${kind}`);
+  const timeVal = (timeInp && timeInp.value) || preset.defaultTime;
+  const existing = (state.scheduleItems || []).find((x) => (x.title || "").includes(preset.title));
+
+  await withBtn(btn, "设置中...", async () => {
+    try {
+      const payload = {
+        kind: "recurring",
+        title: preset.title,
+        time: timeVal,
+        end_time: "",
+        mode: preset.mode,
+        week_days: 0,
+        message: preset.message,
+        sync_calendar: true,
+        sync_alarm: true,
+        push_notify: true,
+        vibrate: true,
+        notify_minutes_before: 0,
+        enabled: true,
+      };
+      if (existing && existing.item_id != null) {
+        await api(`/api/schedule/${encodeURIComponent(existing.kind || "recurring")}/${existing.item_id}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await api("/api/schedule", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      }
+      showToast(`已设置「${preset.title}」闹钟 (${timeVal}) 并联动手环`, "ok");
+      await loadUnifiedSchedule(false, hooks.onUpdated);
+      renderAgentAlarmStatus();
+      hooks.refreshHealth?.();
+    } catch (e) {
+      showToast("设置闹钟失败: " + e.message, "err");
     }
   });
 }

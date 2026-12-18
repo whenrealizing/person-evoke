@@ -17,6 +17,7 @@ from evoke.schemas.study import FocusStartReq, FocusStopReq
 from evoke.services.band_manager import alert_band, band_manager, trigger_mac_find_phone
 from evoke.services.exceptions import DomainValidationError
 from evoke.services.health_service import get_health_overview
+from evoke.services.review_service import compute_workbench_state, handle_distraction_choice
 from evoke.services.study_service import (
     complete_active_checkin,
     extend_active_focus,
@@ -54,7 +55,7 @@ def build_briefing_data(conn: sqlite3.Connection) -> Dict[str, Any]:
     distract_min = round(cat_sec.get("distraction", 0) / 60, 1)
     neutral_min = round(cat_sec.get("neutral", 0) / 60, 1)
     tracked_min = focus_min + distract_min
-    focus_ratio = round((focus_min / tracked_min) * 100) if tracked_min > 0 else 100
+    focus_ratio = round((focus_min / tracked_min) * 100) if tracked_min > 0 else None
 
     snap_d = dict(snap) if snap else {}
     health_ov = get_health_overview(conn, days=7, limit=40)
@@ -85,8 +86,9 @@ def build_briefing_data(conn: sqlite3.Connection) -> Dict[str, Any]:
 
     summary_line = (
         f"电量 {bat if bat is not None else '--'}% · 步数 {steps if steps is not None else '--'} · "
-        f"专注率 {focus_ratio}% · 待办 {len(pending_tasks)} 项"
+        f"专注率 {str(focus_ratio) + '%' if focus_ratio is not None else '暂无数据'} · 待办 {len(pending_tasks)} 项"
     )
+    wb = compute_workbench_state(conn, today_prefix)
     return {
         "generated_at": now_str(),
         "battery_percent": bat,
@@ -107,6 +109,11 @@ def build_briefing_data(conn: sqlite3.Connection) -> Dict[str, Any]:
         "current_mac_app": app_state.current_mac_app,
         "weather": app_state.cached_weather,
         "active_scene": cfg.get("active_scene", "daily"),
+        "energy_score": wb["energy"]["energy_score"],
+        "energy_level": wb["energy"]["energy_level"],
+        "workbench_state": wb["workbench_state"],
+        "core_focus_minutes": wb["core_progress"]["done_minutes"],
+        "free_mode_active": wb["core_progress"]["free_mode_active"],
         "summary_line": summary_line,
         "recommendation": " ".join(tips),
     }
@@ -465,6 +472,55 @@ async def on_band_event(evt: Dict[str, Any]) -> None:
                 with contextlib.suppress(Exception):
                     await stop_study_focus(FocusStopReq(status="aborted", mark_task_completed=False), push_rpk=False)
                 asyncio.create_task(sync_rpk_state_bg(alert_text="专注已结束", app_id=app_id, launch=False))
+            elif act == "complete":
+                with contextlib.suppress(Exception):
+                    await stop_study_focus(FocusStopReq(status="completed", mark_task_completed=True), push_rpk=False)
+                asyncio.create_task(sync_rpk_state_bg(alert_text="已完成 ✓", app_id=app_id, launch=False))
+            elif act == "micro_start":
+                with db.connect() as conn:
+                    wb = compute_workbench_state(conn)
+                top_task = wb["top_tasks"][0] if wb["top_tasks"] else None
+                title = (top_task["title"] if top_task else wb["suggested_micro_step"]) or "8分钟起步"
+                with contextlib.suppress(Exception):
+                    await band_manager.run(lambda b: b.set_dnd(True))
+                await start_study_focus(
+                    FocusStartReq(
+                        task_id=top_task["id"] if top_task else None,
+                        title=f"8m起步·{title[:12]}",
+                        planned_minutes=8,
+                        checkin_interval_min=0,
+                        grace_minutes=3,
+                        strictness="gentle",
+                        session_kind="micro_8m",
+                        project_id=top_task.get("project_id") if top_task else None,
+                        deliverable=wb["suggested_micro_step"],
+                    ),
+                    push_rpk=False,
+                )
+                asyncio.create_task(sync_rpk_state_bg(alert_text="8分钟起步已开始", app_id=app_id, launch=False))
+            elif act == "continue_hour":
+                with db.connect() as conn:
+                    wb = compute_workbench_state(conn)
+                top_task = wb["top_tasks"][0] if wb["top_tasks"] else None
+                title = (top_task["title"] if top_task else "核心专注")
+                await start_study_focus(
+                    FocusStartReq(
+                        task_id=top_task["id"] if top_task else None,
+                        title=title,
+                        planned_minutes=52,
+                        checkin_interval_min=25,
+                        grace_minutes=3,
+                        strictness="normal",
+                        session_kind="focus",
+                        project_id=top_task.get("project_id") if top_task else None,
+                    ),
+                    push_rpk=False,
+                )
+                asyncio.create_task(sync_rpk_state_bg(alert_text="继续完成核心 1 小时", app_id=app_id, launch=False))
+            elif act == "distract_choice":
+                choice = str(data.get("choice") or "research")
+                with contextlib.suppress(Exception):
+                    await handle_distraction_choice(choice)
             elif act == "sync":
                 asyncio.create_task(sync_rpk_state_bg(alert_text="已刷新 ✓", app_id=app_id, launch=False))
         else:

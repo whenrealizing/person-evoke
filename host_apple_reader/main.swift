@@ -196,6 +196,26 @@ private struct AppFocusEvent {
     let schemaSig: [String: Int]
 }
 
+private func isIgnoredSystemBundleId(_ s: String) -> Bool {
+    let low = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if low.isEmpty { return true }
+    if low.hasPrefix("com.apple.springboard") {
+        return true
+    }
+    let exactOrPrefix: [String] = [
+        "com.apple.control-center",
+        "com.apple.sleeplockscreen",
+        "com.apple.clipviewservice",
+        "com.apple.screenshotservicesservice",
+        "com.apple.cover-sheet",
+        "com.apple.spotlight",
+        "com.apple.siri",
+        "com.apple.loginwindow",
+        "com.apple.screensaver",
+    ]
+    return exactOrPrefix.contains { low == $0 || low.hasPrefix($0 + ".") }
+}
+
 private func isBundleId(_ s: String) -> Bool {
     if s.isEmpty || s.count > 120 || !s.contains(".") || s.contains(" ") {
         return false
@@ -327,13 +347,13 @@ private func readBiomeRemoteAppFocus(baseDir: String, startMacTs: Double) -> (re
         var subDir: ObjCBool = false
         guard fm.fileExists(atPath: devPath, isDirectory: &subDir), subDir.boolValue else { continue }
 
-        devices.append([
-            "device_id": devUuid,
-            "device_name": "iPhone",
-            "platform": "ios",
-        ])
-
         guard let fnames = try? fm.contentsOfDirectory(atPath: devPath) else {
+            devices.append([
+                "device_id": devUuid,
+                "device_name": "",
+                "platform": "apple",
+                "last_event_at": "",
+            ])
             devDebugMap[devUuid] = ["error": "list_failed"]
             continue
         }
@@ -387,6 +407,15 @@ private func readBiomeRemoteAppFocus(baseDir: String, startMacTs: Double) -> (re
             var openApp: String? = nil
             var openTs: Double? = nil
             for ev in rawEvents {
+                if isIgnoredSystemBundleId(ev.bundleId) {
+                    if let prevApp = openApp, let prevTs = openTs, ev.tsMac > prevTs {
+                        let dur = min(3600.0, ev.tsMac - prevTs)
+                        sessions.append((prevApp, prevTs, prevTs + dur))
+                    }
+                    openApp = nil
+                    openTs = nil
+                    continue
+                }
                 if ev.starting == true {
                     if let prevApp = openApp, let prevTs = openTs, ev.tsMac > prevTs {
                         let dur = min(3600.0, ev.tsMac - prevTs)
@@ -409,6 +438,9 @@ private func readBiomeRemoteAppFocus(baseDir: String, startMacTs: Double) -> (re
             }
         } else {
             for idx in 0..<rawEvents.count {
+                if isIgnoredSystemBundleId(rawEvents[idx].bundleId) {
+                    continue
+                }
                 let sTs = rawEvents[idx].tsMac
                 let eTs: Double
                 if idx + 1 < rawEvents.count {
@@ -420,16 +452,21 @@ private func readBiomeRemoteAppFocus(baseDir: String, startMacTs: Double) -> (re
             }
         }
 
+        var lastEventTs: Double? = nil
         var pairedToday = 0
         for sess in sessions {
+            if isIgnoredSystemBundleId(sess.bundleId) { continue }
+            if lastEventTs == nil || sess.endTs > lastEventTs! {
+                lastEventTs = sess.endTs
+            }
             if sess.endTs < startMacTs { continue }
             let csTs = max(sess.startTs, startMacTs)
             let durSec = max(1, Int((sess.endTs - csTs).rounded()))
             items.append([
                 "source": "biome_remote",
                 "device_id": devUuid,
-                "device_name": "iPhone",
-                "platform": "ios",
+                "device_name": "",
+                "platform": "apple",
                 "bundle_id": sess.bundleId,
                 "domain": "",
                 "duration_sec": durSec,
@@ -438,6 +475,13 @@ private func readBiomeRemoteAppFocus(baseDir: String, startMacTs: Double) -> (re
             ])
             pairedToday += 1
         }
+
+        devices.append([
+            "device_id": devUuid,
+            "device_name": "",
+            "platform": "apple",
+            "last_event_at": lastEventTs != nil ? formatLocalMacTimestamp(lastEventTs!) : "",
+        ])
 
         var devDbg: [String: Any] = [
             "files_total": fileEntries.count,

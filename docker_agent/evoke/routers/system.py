@@ -5,7 +5,7 @@ import json
 from typing import Any, AsyncIterator, Dict, Optional
 
 from fastapi import APIRouter
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from sse_starlette.sse import EventSourceResponse
 
 from evoke.bridge_client import BridgeClient
@@ -19,8 +19,22 @@ router = APIRouter()
 
 
 @router.get("/")
-async def index() -> FileResponse:
-    return FileResponse(str(STATIC_DIR / "index.html"))
+@router.get("/today")
+@router.get("/goals")
+@router.get("/schedule")
+@router.get("/insights")
+@router.get("/insights/{sub}")
+@router.get("/reviews")
+@router.get("/settings")
+def index(sub: Optional[str] = None) -> HTMLResponse:
+    shell = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    views = STATIC_DIR / "views"
+    panels = "".join(
+        (views / f"{name}.html").read_text(encoding="utf-8")
+        for name in ("today", "goals", "schedule", "insights", "reviews", "settings")
+    )
+    modals = (views / "modals.html").read_text(encoding="utf-8")
+    return HTMLResponse(shell.replace("<!-- views -->", panels).replace("<!-- modals -->", modals))
 
 
 @router.get("/api/health")

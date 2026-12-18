@@ -1,0 +1,37 @@
+        <section id="tab-schedule" class="tab-panel hidden col" aria-label="每日小目标" style="gap:16px;">
+          <div class="plan-day">
+            <section class="card">
+              <div class="card-head"><h2>今日安排</h2><span class="card-sub">按时间排序</span></div>
+              <div id="today-agenda" class="agenda"></div>
+            </section>
+            <!-- Project-linked Tasks -->
+            <div class="card col" style="gap: 10px;">
+              <div class="card-head" style="margin-bottom: 0;">
+                <div>
+                  <div class="card-title">全部待办 <span class="chip" id="tasks-count-pill">0 待办</span></div>
+                  <div class="card-sub">按计划日期排列，包含未来的任务。</div>
+                </div>
+              </div>
+              <div class="item-list" id="tasks-list"></div>
+            </div>
+          </div>
+          <div class="card col" style="gap: 14px;">
+            <h2>日程与闹钟</h2>
+            <div class="row" style="justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+              <div class="seg-group" id="sched-filter-seg">
+                <button type="button" class="seg-btn active amber" data-filter="all" onclick="setScheduleFilter('all')">全部</button>
+                <button type="button" class="seg-btn" data-filter="today" onclick="setScheduleFilter('today')">今日排期</button>
+                <button type="button" class="seg-btn" data-filter="recurring" onclick="setScheduleFilter('recurring')">循环习惯</button>
+                <button type="button" class="seg-btn" data-filter="event" onclick="setScheduleFilter('event')">单次日历</button>
+                <button type="button" class="seg-btn" data-filter="alarm" onclick="setScheduleFilter('alarm')">仅看闹钟</button>
+              </div>
+              <div class="row" style="gap: 8px; flex-wrap: wrap;">
+                <span class="chip" id="sched-stat-alarm">🔔 硬件闹钟 0/10</span>
+                <span class="chip blue" id="sched-stat-cal">📅 手环日历 0/50</span>
+                <span class="chip ok hidden" id="sched-stat-now"></span>
+                <span class="chip warn" id="sched-stat-next">⏭ 下次 --</span>
+              </div>
+            </div>
+            <div class="item-list" id="schedule-unified-list"></div>
+          </div>
+        </section>

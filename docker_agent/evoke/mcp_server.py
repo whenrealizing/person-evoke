@@ -446,5 +446,249 @@ async def band_set_health_config(
     return await _band_web_or_direct("PUT", "/api/band/health/config", _direct, payload=payload)
 
 
+@mcp.tool()
+async def evoke_get_workbench(date: str = "") -> Dict[str, Any]:
+    """Get Today Workbench 4-state view: energy score, recommended mode (normal/recovery), core 1h progress, top 3 tasks, and 8m first step."""
+    qs = f"?date={urllib.parse.quote(date.strip())}" if date and date.strip() else ""
+    return await _web_request("GET", f"/api/workbench{qs}")
+
+
+@mcp.tool()
+async def evoke_get_review_bundle(date: str = "", days: int = 7) -> Dict[str, Any]:
+    """One-call full review bundle for on-demand AI analysis: health/sleep, energy score, screen study vs build vs distraction breakdown, tasks, goals/output balance, recent reviews, notes, and reminder effectiveness."""
+    d = max(1, min(int(days), 30))
+    qs = f"?days={d}" + (f"&date={urllib.parse.quote(date.strip())}" if date and date.strip() else "")
+    return await _web_request("GET", f"/api/review/bundle{qs}", timeout=30.0)
+
+
+@mcp.tool()
+async def evoke_save_daily_review(
+    review_date: str,
+    summary_md: str = "",
+    health_analysis: str = "",
+    learning_analysis: str = "",
+    output_analysis: str = "",
+    suggestions: Optional[List[str]] = None,
+    qa: Optional[List[Dict[str, Any]]] = None,
+    next_first_step: str = "",
+    next_core_task: str = "",
+    day_mode: str = "normal",
+) -> Dict[str, Any]:
+    """Save AI-generated daily review analysis (health, learning, output, suggestions, and locked next 8m step) to Person Evoke."""
+    payload = {
+        "summary_md": summary_md,
+        "health_analysis": health_analysis,
+        "learning_analysis": learning_analysis,
+        "output_analysis": output_analysis,
+        "suggestions": suggestions or [],
+        "qa": qa or [],
+        "next_first_step": next_first_step,
+        "next_core_task": next_core_task,
+        "day_mode": day_mode,
+        "source": "ai_mcp",
+    }
+    return await _web_request("PUT", f"/api/reviews/{urllib.parse.quote(review_date.strip())}", payload=payload)
+
+
+@mcp.tool()
+async def evoke_apply_review_plan(
+    date: str = "",
+    tasks: Optional[List[Dict[str, Any]]] = None,
+    postpone_task_ids: Optional[List[int]] = None,
+    recovery_mode: Optional[bool] = None,
+    next_first_step: Optional[str] = None,
+    next_core_task: Optional[str] = None,
+    bedtime_alarm: Optional[str] = None,
+    notes: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Apply review decisions in one batch: create/update priority tasks with 8m steps, postpone heavy tasks, toggle recovery mode, save notes, or set bedtime band alarm."""
+    payload: Dict[str, Any] = {
+        "date": date,
+        "tasks": tasks or [],
+        "postpone_task_ids": postpone_task_ids or [],
+        "recovery_mode": recovery_mode,
+        "next_first_step": next_first_step,
+        "next_core_task": next_core_task,
+        "bedtime_alarm": bedtime_alarm,
+        "notes": notes or [],
+    }
+    return await _web_request("POST", "/api/review/apply-plan", payload=payload)
+
+
+@mcp.tool()
+async def evoke_upsert_goal(
+    title: str,
+    kind: str = "monthly",
+    description: str = "",
+    worst_case_warning: str = "",
+    parent_id: Optional[int] = None,
+    status: str = "active",
+    target_date: str = "",
+    progress_pct: int = 0,
+    goal_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Create or update a goal/project (kind: long_term, yearly, monthly, experiment_30m)."""
+    payload = {
+        "kind": kind,
+        "title": title,
+        "description": description,
+        "worst_case_warning": worst_case_warning,
+        "parent_id": parent_id,
+        "status": status,
+        "target_date": target_date,
+        "progress_pct": progress_pct,
+    }
+    if goal_id is not None:
+        return await _web_request("PUT", f"/api/goals/{int(goal_id)}", payload=payload)
+    return await _web_request("POST", "/api/goals", payload=payload)
+
+
+@mcp.tool()
+async def evoke_log_project_progress(
+    project_id: int,
+    title: str,
+    progress_type: str = "internal_build",
+    detail: str = "",
+    release_url: str = "",
+    log_date: str = "",
+) -> Dict[str, Any]:
+    """Log progress on a project, explicitly separating study_prep / internal_build vs public_release."""
+    return await _web_request(
+        "POST",
+        f"/api/goals/{int(project_id)}/logs",
+        payload={
+            "progress_type": progress_type,
+            "title": title,
+            "detail": detail,
+            "release_url": release_url,
+            "log_date": log_date,
+        },
+    )
+
+
+@mcp.tool()
+async def evoke_save_note(
+    title: str,
+    content: str = "",
+    tags: Optional[List[str]] = None,
+    source: str = "external_ai",
+    review_date: str = "",
+    pinned: bool = False,
+) -> Dict[str, Any]:
+    """Save a thought note or insight (from review or external AI conversation) into Person Evoke notes."""
+    return await _web_request(
+        "POST",
+        "/api/notes",
+        payload={
+            "title": title,
+            "content": content,
+            "tags": tags or [],
+            "source": source,
+            "review_date": review_date,
+            "pinned": pinned,
+        },
+    )
+
+
+@mcp.tool()
+async def evoke_get_workouts(days: int = 7) -> Dict[str, Any]:
+    """Get daily steps, calories, distance, standing hours, and workout sessions for the past N days."""
+    d = max(1, min(int(days), 30))
+    return await _web_request("GET", f"/api/health/workouts?days={d}")
+
+
+@mcp.tool()
+async def evoke_log_workout(
+    sport_type: str = "running",
+    duration_min: int = 30,
+    title: str = "",
+    calories: int = 0,
+    distance_m: int = 0,
+    steps: int = 0,
+    avg_hr: Optional[int] = None,
+    started_at: str = "",
+    notes: str = "",
+) -> Dict[str, Any]:
+    """Log a workout session (sport_type: running/walking/cycling/strength/hiit/swimming/yoga/badminton/other)."""
+    return await _web_request(
+        "POST",
+        "/api/health/workouts",
+        payload={
+            "sport_type": sport_type,
+            "duration_min": int(duration_min),
+            "title": title,
+            "calories": int(calories),
+            "distance_m": int(distance_m),
+            "steps": int(steps),
+            "avg_hr": avg_hr,
+            "started_at": started_at,
+            "source": "ai_mcp",
+            "notes": notes,
+        },
+    )
+
+
+@mcp.tool()
+async def evoke_get_goals() -> Dict[str, Any]:
+    """List all active goals/projects (long_term, yearly, monthly, experiment_30m) and input-vs-public-output balance."""
+    return await _web_request("GET", "/api/goals")
+
+
+@mcp.tool()
+async def evoke_get_schedule(include_band: bool = False) -> Dict[str, Any]:
+    """List schedules. Request live hardware alarms with include_band and check band_warning."""
+    return await _web_request("GET", "/api/schedule?include_band=true" if include_band else "/api/schedule")
+
+
+@mcp.tool()
+async def evoke_update_schedule(kind: str, item_id: int, changes: Dict[str, Any]) -> Dict[str, Any]:
+    """Change an existing routine or event by ID, preserving other fields. Never creates a second item."""
+    from evoke.schemas.schedule import UnifiedScheduleReq
+
+    if kind not in ("event", "recurring") or not changes or "kind" in changes:
+        raise ValueError("Specify an existing event or recurring item and its changed fields")
+    if changes.keys() - UnifiedScheduleReq.model_fields.keys():
+        raise ValueError("Unknown schedule fields")
+    current = await evoke_get_schedule()
+    item = next((x for x in current["items"] if x["kind"] == kind and x["id"] == item_id), None)
+    if item is None:
+        raise ValueError("Schedule not found")
+    payload = UnifiedScheduleReq.model_validate({**item, **changes}).model_dump()
+    return await _web_request("PUT", f"/api/schedule/{kind}/{item_id}", payload=payload)
+
+
+@mcp.tool()
+async def evoke_upsert_schedule(
+    title: str,
+    kind: str = "recurring",
+    time: str = "09:00",
+    end_time: str = "",
+    mode: str = "everyday",
+    start_time: str = "",
+    message: str = "",
+    sync_alarm: bool = False,
+    sync_calendar: bool = True,
+    push_notify: bool = True,
+    vibrate: bool = False,
+    enabled: bool = True,
+) -> Dict[str, Any]:
+    """Create a recurring routine/alarm or one-off calendar event in Person Evoke (and optionally sync to Xiaomi Band hardware alarm/calendar)."""
+    payload: Dict[str, Any] = {
+        "kind": kind,
+        "title": title,
+        "time": time,
+        "end_time": end_time,
+        "mode": mode,
+        "start_time": start_time,
+        "message": message or title,
+        "sync_alarm": sync_alarm,
+        "sync_calendar": sync_calendar,
+        "push_notify": push_notify,
+        "vibrate": vibrate,
+        "enabled": enabled,
+    }
+    return await _web_request("POST", "/api/schedule", payload=payload)
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")

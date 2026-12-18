@@ -100,4 +100,13 @@ export const state = {
   devicesList: [],
   devicesMap: new Map(),
   _swimlaneSegMeta: [],
+  workbench: null,
+  goals: [],
+  outputBalance: null,
+  reviewBundle: null,
+  reviewsList: [],
+  notesList: [],
+  insightsSubTab: "overview",
+  goalsFilter: "all",
+  sleepFocusChart: null,
 };

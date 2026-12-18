@@ -110,6 +110,43 @@ def build_rpk_state_payload(conn: sqlite3.Connection, alert_text: str = "") -> D
     w_str = f"{w_cur.get('temp_c')}°C {w_cur.get('condition_text', '')}".strip() if w_cur else ""
     title = (active_focus.get("title") if active_focus else "待机中") or "待机中"
     mac_label = str(mac.get("display_label") or mac.get("app_name") or "--")
+
+    # Determine RPK UI mode & compact micro-step hint
+    target_min = max(15, int(cfg.get("core_focus_target_min", 60)))
+    done_rows = conn.execute(
+        "SELECT planned_minutes FROM focus_sessions WHERE started_at >= ? AND started_at < ? AND status = 'completed' AND COALESCE(session_kind,'focus') != 'rest_15m'",
+        day_bounds(today_prefix),
+    ).fetchall()
+    done_min = sum(int(r["planned_minutes"] or 0) for r in done_rows)
+    core_done = done_min >= target_min
+    is_resting = app_state.rest_until is not None and app_state.rest_until > now
+
+    if app_state.pending_distraction_prompt:
+        rpk_mode = "distract"
+    elif active_focus is not None:
+        rpk_mode = "focus"
+    elif is_resting:
+        rpk_mode = "rest"
+    elif core_done and bool(cfg.get("auto_free_mode_enabled", True)):
+        rpk_mode = "free"
+    elif app_state.active_desk_streak_sec >= int(cfg.get("inactivity_nudge_min", 25)) * 60:
+        rpk_mode = "nudge"
+    else:
+        rpk_mode = "idle"
+
+    top_task = conn.execute(
+        "SELECT title, first_step_8m FROM study_tasks WHERE status != 'completed' ORDER BY CASE priority_tier WHEN 'core' THEN 0 WHEN 'secondary' THEN 1 ELSE 2 END, id DESC LIMIT 1"
+    ).fetchone()
+    step_hint = ""
+    if top_task:
+        step_hint = str(top_task["first_step_8m"] or top_task["title"] or "").strip()
+
+    slp = conn.execute("SELECT total_minutes FROM sleep_sessions ORDER BY wakeup_ts DESC LIMIT 1").fetchone()
+    energy_est = 72
+    if slp and slp["total_minutes"] is not None:
+        sm = int(slp["total_minutes"])
+        energy_est = 86 if sm >= 450 else (76 if sm >= 390 else (60 if sm >= 330 else 42))
+
     out: Dict[str, Any] = {
         "t": title[:16],
         "s": cfg.get("active_scene", "daily"),
@@ -121,6 +158,9 @@ def build_rpk_state_payload(conn: sqlite3.Connection, alert_text: str = "") -> D
         "rt": int(focus_ratio),
         "b": bat if bat is not None else "--",
         "w": w_str[:12],
+        "md": rpk_mode,
+        "e": energy_est,
+        "st": step_hint[:14],
     }
     if alert_text:
         out["msg"] = alert_text[:20]
@@ -215,6 +255,11 @@ async def start_study_focus(req: FocusStartReq, push_rpk: bool = True) -> Dict[s
         (now + datetime.timedelta(minutes=interval)).strftime("%Y-%m-%d %H:%M:%S") if interval > 0 else ""
     )
 
+    session_kind = req.session_kind if req.session_kind in ("focus", "micro_8m", "recovery", "rest_15m") else "focus"
+    app_state.active_desk_streak_sec = 0
+    app_state.pending_distraction_prompt = None
+    app_state.rest_until = None
+
     with db.transaction() as conn:
         conn.execute("UPDATE focus_sessions SET status = 'aborted' WHERE status = 'active'")
         if req.task_id is not None:
@@ -226,8 +271,9 @@ async def start_study_focus(req: FocusStartReq, push_rpk: bool = True) -> Dict[s
             """
             INSERT INTO focus_sessions (
                 task_id, title, planned_minutes, checkin_interval_min, grace_minutes,
-                strictness, status, started_at, ends_at, next_checkin_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+                strictness, status, started_at, ends_at, next_checkin_at,
+                session_kind, project_id, deliverable
+            ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)
             """,
             (
                 req.task_id,
@@ -239,6 +285,9 @@ async def start_study_focus(req: FocusStartReq, push_rpk: bool = True) -> Dict[s
                 started_s,
                 ends_s,
                 next_checkin_s,
+                session_kind,
+                req.project_id,
+                (req.deliverable or "").strip(),
             ),
         )
         row = conn.execute("SELECT * FROM focus_sessions WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -259,6 +308,7 @@ async def start_study_focus(req: FocusStartReq, push_rpk: bool = True) -> Dict[s
 
     fmt = format_focus_session(row)
     event_bus.broadcast("focus_update", {"session": fmt, "source": "web"})
+    event_bus.broadcast("workbench_update", {"reason": "focus_start"})
     if push_rpk:
         asyncio.create_task(sync_rpk_state_bg(alert_text=f"开始专注：{fmt['title']}"))
     return {"ok": True, "session": fmt, "notify_error": notify_err}
@@ -299,6 +349,7 @@ async def stop_study_focus(req: FocusStopReq, push_rpk: bool = True) -> Dict[str
     db.log_action("web", "focus_stop", "ok", f"session={row['id']} status={final_status}")
     fmt = format_focus_session(updated)
     event_bus.broadcast("focus_update", {"session": None, "source": "web"})
+    event_bus.broadcast("workbench_update", {"reason": f"focus_{final_status}"})
     asyncio.create_task(push_focus_music_hud())
     if push_rpk:
         asyncio.create_task(sync_rpk_state_bg(alert_text="专注已结束"))

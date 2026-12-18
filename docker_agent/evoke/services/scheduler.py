@@ -22,11 +22,17 @@ from evoke.services.health_service import (
     save_synced_health_data,
     upsert_device_row,
 )
+from evoke.services.review_service import (
+    _today_core_progress,
+    compute_energy_status,
+    evaluate_pending_interventions,
+    log_intervention,
+)
 from evoke.services.schedule_service import fire_calendar_event, fire_routine, routine_matches_day
 from evoke.services.study_service import format_focus_session, push_focus_music_hud, sync_rpk_state_bg
 from evoke.services.weather_service import sync_weather_to_band
 from evoke.state import app_state, event_bus
-from evoke.utils import normalize_mac, now_dt, parse_dt
+from evoke.utils import normalize_mac, now_dt, parse_dt, parse_hhmm
 
 
 async def job_routine_scheduler() -> None:
@@ -146,6 +152,8 @@ async def job_mac_context_poll() -> None:
         }
 
         cat, display_label = classify_mac_app(app_name, bundle_id, cfg, tab_title=tab_title, tab_url=tab_url)
+        if cat == "distraction" and app_state.is_temp_whitelisted(f"{app_name} {tab_url} {display_label}"):
+            cat = "focus"
         with db.transaction() as conn_a:
             location_label = resolve_place_label(conn_a, router_mac) if router_mac else ""
             upsert_device_row(
@@ -195,6 +203,9 @@ async def job_mac_context_poll() -> None:
             or cat != app_state.current_mac_app.get("category")
             or mac_status != app_state.current_mac_app.get("status")
         )
+        if changed and not is_idle:
+            app_state.record_window_switch()
+
         app_state.current_mac_app = {
             "app_name": app_name,
             "bundle_id": bundle_id,
@@ -209,27 +220,128 @@ async def job_mac_context_poll() -> None:
             "updated_at": now_s,
         }
 
+        today_s = now.strftime("%Y-%m-%d")
+        with db.connect() as conn_b:
+            core_prog = _today_core_progress(conn_b, today_s, cfg)
+            energy = compute_energy_status(conn_b, today_s)
+            latest_h = get_health_overview(conn_b, days=1, limit=20).get("latest") or {}
+
+        free_mode = bool(core_prog.get("free_mode_active"))
+        is_resting = False
+        if app_state.rest_until is not None:
+            if now < app_state.rest_until:
+                is_resting = True
+            else:
+                app_state.rest_until = None
+                with contextlib.suppress(Exception):
+                    await alert_band("15 分钟休息结束", "精力恢复一些了吗？可以回来继续推进下一步。", level="gentle", source="agent_supervisor")
+                    await sync_rpk_state_bg(alert_text="休息结束，准备继续")
+                event_bus.broadcast("workbench_update", {"reason": "rest_ended"})
+
         if is_idle:
             app_state.distraction_streak_sec = 0
-        elif active_focus is not None and cat == "distraction":
-            app_state.distraction_streak_sec += 10
-            grace_sec = max(10, int(cfg.get("distraction_grace_sec", 30)))
-            cd_min = max(2, int(cfg.get("alert_cooldown_min", 15)) // 3)
-            if app_state.distraction_streak_sec >= grace_sec and app_state.can_fire_rule("mac_distraction", cd_min):
-                alert_obj = {
-                    "level": "urgent" if active_focus["strictness"] == "strict" else "normal",
-                    "title": f"摸鱼预警：{display_label}",
-                    "message": f"专注「{active_focus['title']}」期间已连续在 {display_label} 停留 {app_state.distraction_streak_sec} 秒，请回到学习界面！",
-                }
-                try:
-                    await alert_band(alert_obj["title"], alert_obj["message"], level=alert_obj["level"], source="agent_supervisor")
-                    event_bus.broadcast("alert_fired", alert_obj)
-                    await push_focus_music_hud()
-                    asyncio.create_task(sync_rpk_state_bg(alert_text=alert_obj["title"]))
-                except Exception as exc:
-                    db.log_action("agent_supervisor", "alert_send", "error", str(exc))
-        else:
+            app_state.active_desk_streak_sec = 0
+            app_state.continuous_work_sec = 0
+        elif is_resting:
             app_state.distraction_streak_sec = 0
+        elif free_mode:
+            # Core focus goal achieved -> disable distraction alerts; watch for overwork (>90m or stress/HR spike)
+            app_state.distraction_streak_sec = 0
+            app_state.active_desk_streak_sec = 0
+            if cat == "focus" or active_focus is not None:
+                app_state.continuous_work_sec += 10
+                overwork_sec = max(30, int(cfg.get("overwork_alert_min", 90))) * 60
+                hr_val = latest_h.get("heart_rate_bpm") or 0
+                stress_val = latest_h.get("stress_score") or 0
+                phys_strained = (app_state.continuous_work_sec >= 3600) and (hr_val >= 95 or stress_val >= 70)
+                if (app_state.continuous_work_sec >= overwork_sec or phys_strained) and app_state.can_fire_rule("overwork_rest", 45):
+                    with db.transaction() as conn_i:
+                        log_intervention(
+                            conn_i,
+                            trigger_type="overwork",
+                            strategy="rest_stretch",
+                            message="连续工作过久且体征负荷升高，提醒起身休息",
+                            energy_score=energy["energy_score"],
+                            energy_level=energy["energy_level"],
+                        )
+                    with contextlib.suppress(Exception):
+                        await alert_band(
+                            "起身活动提醒",
+                            "你已经连续专注很长时间了，喝口水、远眺拉伸 5 分钟再继续。",
+                            level="gentle",
+                            source="agent_supervisor",
+                        )
+                        event_bus.broadcast("alert_fired", {"title": "起身活动提醒", "level": "gentle"})
+            else:
+                app_state.continuous_work_sec = 0
+        else:
+            # Pre-core-completion: inactivity 8m micro-start nudge & 3-choice distraction prompt
+            if active_focus is None:
+                app_state.active_desk_streak_sec += 10
+                nudge_sec = max(5, int(cfg.get("inactivity_nudge_min", 25))) * 60
+                if app_state.active_desk_streak_sec >= nudge_sec and app_state.can_fire_rule("micro_nudge", 60):
+                    app_state.last_micro_nudge_date = today_s
+                    with db.transaction() as conn_i:
+                        log_intervention(
+                            conn_i,
+                            trigger_type="inactivity_25m",
+                            strategy="micro_8m",
+                            message="坐在电脑前超过 25 分钟未启动专注，推送 8 分钟起步",
+                            energy_score=energy["energy_score"],
+                            energy_level=energy["energy_level"],
+                        )
+                    event_bus.broadcast("micro_nudge", {"streak_sec": app_state.active_desk_streak_sec})
+                    event_bus.broadcast("workbench_update", {"reason": "micro_nudge"})
+                    with contextlib.suppress(Exception):
+                        await alert_band(
+                            "先动起来 · 8 分钟起步",
+                            "在电脑前停留一段时间了，不用一口气做完，点手环或网页「先做 8 分钟」吧！",
+                            level="gentle",
+                            source="agent_supervisor",
+                        )
+                        asyncio.create_task(sync_rpk_state_bg(alert_text="先做 8 分钟起步", launch=False))
+            else:
+                app_state.active_desk_streak_sec = 0
+
+            rapid_switching = app_state.window_switches_last_10m() >= 8
+            if cat == "distraction" and (active_focus is not None or rapid_switching):
+                app_state.distraction_streak_sec += 10
+                grace_sec = max(10, int(cfg.get("distraction_grace_sec", 30)))
+                cd_min = max(2, int(cfg.get("alert_cooldown_min", 15)) // 3)
+                if app_state.distraction_streak_sec >= grace_sec and app_state.can_fire_rule("mac_distraction", cd_min):
+                    with db.transaction() as conn_i:
+                        iid = log_intervention(
+                            conn_i,
+                            trigger_type="distraction",
+                            strategy="three_choice_prompt",
+                            message=f"{display_label} ({app_state.distraction_streak_sec}s)",
+                            energy_score=energy["energy_score"],
+                            energy_level=energy["energy_level"],
+                            meta={"app_or_domain": display_label},
+                        )
+                    prompt_obj = {
+                        "intervention_id": iid,
+                        "app_or_domain": display_label,
+                        "streak_sec": app_state.distraction_streak_sec,
+                        "at": now_s,
+                    }
+                    app_state.pending_distraction_prompt = prompt_obj
+                    alert_obj = {
+                        "level": "urgent" if (active_focus and active_focus["strictness"] == "strict") else "normal",
+                        "title": "当前为什么停下来？",
+                        "message": f"在 {display_label} 停留了 {app_state.distraction_streak_sec}s：可选 [任务卡住] / [累了休息] / [查资料]",
+                    }
+                    try:
+                        await alert_band(alert_obj["title"], alert_obj["message"], level=alert_obj["level"], source="agent_supervisor")
+                        event_bus.broadcast("alert_fired", alert_obj)
+                        event_bus.broadcast("distraction_prompt", prompt_obj)
+                        event_bus.broadcast("workbench_update", {"reason": "distraction_prompt"})
+                        await push_focus_music_hud()
+                        asyncio.create_task(sync_rpk_state_bg(alert_text="当前为何停下来?"))
+                    except Exception as exc:
+                        db.log_action("agent_supervisor", "alert_send", "error", str(exc))
+            else:
+                app_state.distraction_streak_sec = 0
 
         if changed or app_state.last_sse_app_push is None or (now - app_state.last_sse_app_push).total_seconds() >= 30:
             app_state.last_sse_app_push = now
@@ -261,6 +373,7 @@ async def job_study_supervision() -> None:
             if active_focus is not None:
                 ends_dt = datetime.datetime.strptime(active_focus["ends_at"], "%Y-%m-%d %H:%M:%S")
                 if now >= ends_dt:
+                    sess_kind = str(active_focus["session_kind"] if "session_kind" in active_focus.keys() else "focus")
                     conn.execute(
                         "UPDATE focus_sessions SET status = 'completed', checkin_pending_since = '' WHERE id = ?",
                         (active_focus["id"],),
@@ -272,15 +385,27 @@ async def job_study_supervision() -> None:
                         )
                         exited_deep_focus_auto = True
                     event_bus.broadcast("focus_update", {"session": None, "reason": "completed"})
-                    rpk_sync_alert = "专注阶段已完成！"
-                    lvl = "urgent" if active_focus["strictness"] == "strict" else "normal"
-                    pending_alerts.append(
-                        {
-                            "level": lvl,
-                            "title": "专注阶段完成！",
-                            "message": f"「{active_focus['title']}」已完成 {active_focus['planned_minutes']} 分钟，记得休息与复盘。",
-                        }
-                    )
+                    event_bus.broadcast("workbench_update", {"reason": "focus_completed", "session_kind": sess_kind})
+                    if sess_kind == "micro_8m":
+                        rpk_sync_alert = "8分钟完成！点继续1小时"
+                        event_bus.broadcast("micro_completed", {"title": active_focus["title"]})
+                        pending_alerts.append(
+                            {
+                                "level": "gentle",
+                                "title": "8 分钟起步已完成！",
+                                "message": f"「{active_focus['title']}」已经动起来了，点击手环或网页可顺势继续完成 1 小时核心专注。",
+                            }
+                        )
+                    else:
+                        rpk_sync_alert = "专注阶段已完成！"
+                        lvl = "urgent" if active_focus["strictness"] == "strict" else "normal"
+                        pending_alerts.append(
+                            {
+                                "level": lvl,
+                                "title": "专注阶段完成！",
+                                "message": f"「{active_focus['title']}」已完成 {active_focus['planned_minutes']} 分钟，记得休息与复盘。",
+                            }
+                        )
                 elif int(active_focus["checkin_interval_min"]) > 0:
                     pending_since = active_focus["checkin_pending_since"] or ""
                     if not pending_since and active_focus["next_checkin_at"]:
@@ -358,6 +483,29 @@ async def job_study_supervision() -> None:
                             "message": f"任务「{tr['title']}」已超过截止时间（{tr['deadline']}），请立即处理！",
                         }
                     )
+
+            # Bedtime - 1h gentle review reminder & periodic 15m intervention effectiveness evaluation
+            today_s = now.strftime("%Y-%m-%d")
+            bed_str = str(cfg.get("bedtime_target", "23:30"))
+            with contextlib.suppress(ValueError):
+                bh, bm, _ = parse_hhmm(bed_str)
+                cur_m = now.hour * 60 + now.minute
+                bed_m = bh * 60 + bm
+                win_start = (bed_m - 60) % 1440
+                if cur_m >= win_start and cur_m < bed_m and app_state.last_bedtime_nudge_date != today_s:
+                    app_state.last_bedtime_nudge_date = today_s
+                    event_bus.broadcast("bedtime_review", {"bedtime_target": bed_str, "date": today_s})
+                    event_bus.broadcast("workbench_update", {"reason": "bedtime_review"})
+                    pending_alerts.append(
+                        {
+                            "level": "gentle",
+                            "title": "睡前 1 小时 · 今日收工复盘",
+                            "message": f"距离目标入睡时间 {bed_str} 还有约 1 小时，打开复盘页面或让我帮你总结一下今天吧。",
+                        }
+                    )
+
+            if app_state.can_fire_rule("eval_interventions", 5):
+                evaluate_pending_interventions(conn)
 
         if exited_deep_focus_auto:
             if band_manager.connected:
@@ -467,6 +615,8 @@ async def job_health_files_sync() -> None:
             saved = save_synced_health_data(conn3, sync_res)
             ov = get_health_overview(conn3, days=7, limit=200)
         event_bus.broadcast("health_synced", {"saved": saved, "overview": ov})
+        if (saved or {}).get("sleep_sessions_saved", 0) > 0:
+            event_bus.broadcast("workbench_update", {"reason": "wakeup_sleep_synced"})
     except Exception:
         pass
 

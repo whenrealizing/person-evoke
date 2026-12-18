@@ -13,6 +13,12 @@ class StudyTaskReq(BaseModel):
     deadline: str = ""
     strictness: str = "normal"
     status: str = "pending"
+    project_id: Optional[int] = None
+    priority_tier: str = "normal"
+    task_kind: str = "general"
+    first_step_8m: str = ""
+    is_recovery: bool = False
+    scheduled_date: str = ""
 
 
 class FocusStartReq(BaseModel):
@@ -22,6 +28,9 @@ class FocusStartReq(BaseModel):
     checkin_interval_min: int = 20
     grace_minutes: int = 3
     strictness: str = "normal"
+    session_kind: str = "focus"
+    project_id: Optional[int] = None
+    deliverable: str = ""
 
 
 class FocusStopReq(BaseModel):
@@ -53,3 +62,13 @@ class MonitorConfigReq(BaseModel):
     weather_lon: Optional[float] = None
     weather_auto_sync: Optional[bool] = None
     active_scene: Optional[str] = None
+    core_focus_target_min: Optional[int] = None
+    bedtime_target: Optional[str] = None
+    inactivity_nudge_min: Optional[int] = None
+    overwork_alert_min: Optional[int] = None
+    public_release_gap_days: Optional[int] = None
+    auto_free_mode_enabled: Optional[bool] = None
+    study_app_keywords: Optional[str] = None
+    study_url_keywords: Optional[str] = None
+    build_app_keywords: Optional[str] = None
+    build_url_keywords: Optional[str] = None

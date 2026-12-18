@@ -97,3 +97,18 @@ class RpkSendReq(BaseModel):
     sync_state: bool = True
     launch: bool = True
     sync_connected: bool = True
+
+
+class WorkoutCreateReq(BaseModel):
+    started_at: str = ""
+    ended_at: str = ""
+    duration_min: int = 30
+    sport_type: str = "running"
+    title: str = ""
+    calories: int = 0
+    distance_m: int = 0
+    steps: int = 0
+    avg_hr: Optional[int] = None
+    max_hr: Optional[int] = None
+    source: str = "ai_mcp"
+    notes: str = ""

@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from evoke.services.activity_storage import day_bounds, cached_segments, save_segments
 from evoke.db import db, is_ios_system_noise, purge_noisy_apple_telemetry
+from evoke.services.activity_labels import LISTENING_IDS, identify_activity
 from evoke.services.band_manager import band_manager
 from evoke.services.health_service import get_health_overview, upsert_device_row
 from evoke.services.study_service import format_focus_session
@@ -16,6 +17,7 @@ from evoke.state import app_state
 from evoke.utils import normalize_mac, now_dt, now_str
 
 _IOS_APP_LABELS: Dict[str, str] = {
+    **dict.fromkeys(LISTENING_IDS, "每日英语听力"),
     "com.tencent.xin": "微信",
     "com.ss.iphone.ugc.Aweme": "抖音",
     "com.xingin.discover": "小红书",
@@ -106,6 +108,9 @@ def classify_mac_app(
         except Exception:
             host = ""
     label = f"{app_name} · {host}" if (app_name and host) else (app_name or host)
+
+    if identify_activity(label, bundle_id, tab_title) == "english":
+        return "focus", "每日英语听力"
 
     tab_hay = f"{tab_url} {tab_title}".lower().strip()
     if tab_hay:
@@ -718,7 +723,7 @@ def analyze_timeline_segments(
         "total_tracked_min": round(total_tracked_sec / 60, 1),
         "concurrent_min": round(concurrent_secs / 60, 1),
         "concurrent_ratio_pct": round((concurrent_secs / active_sec) * 100, 1) if active_sec > 0 else 0.0,
-        "focus_ratio_pct": round((focus_sec / (focus_sec + distract_sec)) * 100, 1) if (focus_sec + distract_sec) > 0 else 100.0,
+        "focus_ratio_pct": round((focus_sec / (focus_sec + distract_sec)) * 100, 1) if (focus_sec + distract_sec) > 0 else None,
     }
 
     summary_by_state = {

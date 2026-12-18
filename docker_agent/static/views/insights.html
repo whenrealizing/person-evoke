@@ -1,0 +1,338 @@
+        <!-- VIEW 4: OBJECTIVE FOCUS & HEALTH ANALYTICS (6 CLEAN URL SUB-VIEWS) -->
+        <section id="tab-insights" class="tab-panel hidden col" style="gap: 16px;">
+          <div class="page-head">
+            <div>
+              <h1>专注与健康数据</h1>
+              <p>对照睡眠、屏幕使用与活动记录，回顾每天的节奏。</p>
+            </div>
+            <div class="seg-group" id="insights-sub-seg">
+              <button type="button" class="seg-btn active amber" data-isub="overview" onclick="switchInsightsSubTab('overview')">综合分析</button>
+              <button type="button" class="seg-btn" data-isub="health" onclick="switchInsightsSubTab('health')">健康体征</button>
+              <button type="button" class="seg-btn" data-isub="workouts" onclick="switchInsightsSubTab('workouts')">运动数据</button>
+              <button type="button" class="seg-btn" data-isub="screen" onclick="switchInsightsSubTab('screen')">屏幕活动</button>
+              <button type="button" class="seg-btn" data-isub="compare" onclick="switchInsightsSubTab('compare')">关联对照</button>
+              <button type="button" class="seg-btn" data-isub="rules" onclick="switchInsightsSubTab('rules')">黑白名单规则</button>
+            </div>
+          </div>
+
+          <section id="insights-panel-overview" class="col">
+            <div class="ov-controls">
+              <button class="btn" id="ov-prev" aria-label="前一天">‹</button>
+              <input id="ov-date" type="date" aria-label="查看日期">
+              <button class="btn" id="ov-next" aria-label="后一天">›</button>
+              <button class="btn" id="ov-today">今天</button>
+              <span class="card-sub" id="ov-status" role="status"></span>
+              <button class="btn" id="ov-refresh">刷新</button>
+            </div>
+            <div id="ov-content"></div>
+          </section>
+          <!-- Sub-View 1: Health Biometrics (/insights/health) -->
+          <div id="insights-panel-health" class="col hidden" style="gap: 16px;">
+            <section class="card">
+              <div class="card-head"><h2>近 7 天睡眠</h2><span id="sleep-delta" class="card-sub"></span></div>
+              <div id="sleep-week"></div>
+            </section>
+            <div class="card col" id="health-biometrics-card" style="gap: 14px;">
+              <div class="card-head" style="margin-bottom: 0;">
+                <div>
+                  <div class="card-title">睡眠 · 血氧 · 压力核心体征</div>
+                  <div class="card-sub" id="bio-sync-sub">来自小米手环 9 Pro 历史体征文件（深睡 / 浅睡 / REM / 呼吸率）</div>
+                </div>
+
+              </div>
+              <div class="grid-3" style="gap: 12px;">
+                <div class="kpi-tile">
+                  <div class="kpi-lbl"><span>最近睡眠 / 呼吸率</span><span class="chip blue">睡眠</span></div>
+                  <div class="kpi-num" id="bio-sleep-val" style="color: #60a5fa;">--</div>
+                  <div class="kpi-sub" id="bio-sleep-meta">暂无睡眠记录</div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-lbl"><span>最近血氧 (SpO₂)</span><span class="chip ok">血氧</span></div>
+                  <div class="kpi-num" id="bio-spo2-val" style="color: #22d3ee;">--%</div>
+                  <div class="kpi-sub" id="bio-spo2-at">暂无记录</div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-lbl"><span>最近压力指数</span><span class="chip indigo">压力</span></div>
+                  <div class="kpi-num" id="bio-stress-val" style="color: #a78bfa;">--</div>
+                  <div class="kpi-sub" id="bio-stress-at">暂无记录</div>
+                </div>
+              </div>
+              <div id="bio-sleep-detail" class="col" style="gap: 8px;"></div>
+            </div>
+
+            <div class="card col" style="gap: 12px;">
+              <div class="card-head" style="margin-bottom: 0;">
+                <div>
+                  <div class="card-title">体征采样曲线</div>
+                  <div class="card-sub">切换单指标查看近期变化趋势</div>
+                </div>
+                <div class="seg-group" id="chart-metric-seg">
+                  <button type="button" class="seg-btn active" data-m="heart_rate_bpm" onclick="setChartMetric('heart_rate_bpm')">心率</button>
+                  <button type="button" class="seg-btn" data-m="spo2" onclick="setChartMetric('spo2')">血氧</button>
+                  <button type="button" class="seg-btn" data-m="stress" onclick="setChartMetric('stress')">压力</button>
+                  <button type="button" class="seg-btn" data-m="steps" onclick="setChartMetric('steps')">步数</button>
+                  <button type="button" class="seg-btn" data-m="battery_percent" onclick="setChartMetric('battery_percent')">电量</button>
+                </div>
+              </div>
+              <div class="spark-wrap" id="spark-box" style="height: 180px;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-View 2: Workouts & Movement (/insights/workouts) -->
+          <div id="insights-panel-workouts" class="col hidden" style="gap: 16px;">
+            <div class="kpi-bento-grid">
+              <div class="kpi-tile">
+                <div class="kpi-lbl"><span>今日步数</span><span class="chip warn" id="wk-today-steps-pct">0%</span></div>
+                <div class="kpi-num" id="wk-today-steps" style="color: #fbbf24;">0</div>
+                <div class="progress-pill-track" style="margin: 8px 0 4px;"><div class="progress-pill-fill" id="wk-steps-bar" style="width: 0%;"></div></div>
+                <div class="kpi-sub">每日目标 8,000 步</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-lbl"><span>活动热量</span><span class="chip err">消耗</span></div>
+                <div class="kpi-num" id="wk-today-cal" style="color: #fb7185;">0 kcal</div>
+                <div class="kpi-sub">来自手环实时与体征同步</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-lbl"><span>移动距离</span><span class="chip blue">里程</span></div>
+                <div class="kpi-num" id="wk-today-dist" style="color: #38bdf8;">0.00 km</div>
+                <div class="kpi-sub">含步行与跑步累计距离</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-lbl"><span>活跃时长</span><span class="chip ok">站立</span></div>
+                <div class="kpi-num" id="wk-today-active" style="color: var(--ok);">0 min</div>
+                <div class="kpi-sub" id="wk-today-stand">站立 0 小时 · 运动 0 次</div>
+              </div>
+            </div>
+
+            <div class="card col" style="gap: 12px;">
+              <div class="card-head" style="margin-bottom: 0;">
+                <div>
+                  <div class="card-title">近 7 天步数与热量趋势</div>
+                  <div class="card-sub">琥珀色柱为每日步数，玫红曲线为每日活动热量 (kcal)</div>
+                </div>
+              </div>
+              <div class="spark-wrap" id="workout-trend-chart-box" style="height: 210px;"></div>
+            </div>
+
+            <div class="card col" style="gap: 12px;">
+              <div class="card-head" style="margin-bottom: 0;">
+                <div>
+                  <div class="card-title">近期运动记录</div>
+                  <div class="card-sub">自动识别手环连续健走/跑步片段，也支持在对话里让 Agent 通过 MCP 补录线下训练</div>
+                </div>
+              </div>
+              <div class="item-list" id="workouts-session-list"></div>
+            </div>
+          </div>
+
+          <!-- Sub-View 3: Screen Data (/insights/screen) -->
+          <div id="insights-panel-screen" class="col hidden" style="gap: 16px;">
+            <div class="card col" style="gap: 14px;">
+              <div class="card-head" style="margin-bottom: 0;">
+                <div style="min-width: 0;">
+                  <div class="card-title">跨设备活动与融合时间轴</div>
+                  <div class="ctx-meta-line" id="ctx-meta-line">
+                    <span><i class="live-dot"></i>状态同步中...</span>
+                  </div>
+                </div>
+                <div class="row" style="gap: 6px; flex-wrap: wrap;">
+                  <input type="date" id="ctx-timeline-date" class="input" style="padding: 5px 9px; font-size: 12px; width: auto;" onchange="loadDailyTimeline()" />
+                  <button class="btn btn-sm" onclick="loadDailyTimeline()">刷新</button>
+                </div>
+              </div>
+
+              <div class="kpi-bento-grid">
+                <div class="kpi-tile">
+                  <div class="kpi-lbl"><span>真实活跃时长</span><span id="kpi-focus-ratio" style="color: var(--ok); font-weight: 700;">--</span></div>
+                  <div class="kpi-num" id="kpi-active-val">--</div>
+                  <div class="state-bar-track" id="ctx-state-bar">
+                    <div class="state-bar-seg focus" style="width: 0%;"></div>
+                    <div class="state-bar-seg neutral" style="width: 0%;"></div>
+                    <div class="state-bar-seg distraction" style="width: 0%;"></div>
+                  </div>
+                  <div class="kpi-sub" id="kpi-active-sub">专注 · 中性 · 分心</div>
+                </div>
+                <div class="kpi-tile clickable" onclick="setTimelineDeviceFilter('concurrent')" title="点击筛选多端并行时段">
+                  <div class="kpi-lbl"><span>多端并行</span><span style="color: #a5b4fc; font-size: 11px;">分心优先 ↗</span></div>
+                  <div class="kpi-num" id="kpi-concurrent-val" style="color: #a5b4fc;">0m</div>
+                  <div class="kpi-sub" id="kpi-concurrent-sub">暂无设备重叠</div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-lbl"><span>设备分布</span><span style="font-size: 11px;">点击过滤</span></div>
+                  <div class="col" id="kpi-devices-bars" style="gap: 4px;"></div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-lbl"><span>节律与睡眠</span><span id="kpi-sleep-badge" style="color: #818cf8; font-size: 11px;"></span></div>
+                  <div class="kpi-num" id="kpi-rhythm-val">--</div>
+                  <div class="kpi-sub" id="kpi-rhythm-sub">暂无睡眠记录</div>
+                </div>
+              </div>
+
+              <div class="swimlane-panel">
+                <div class="row" style="justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                  <div class="swimlane-legend">
+                    <span><i class="legend-dot" style="background: var(--ok);"></i>专注</span>
+                    <span><i class="legend-dot" style="background: var(--blue);"></i>中性</span>
+                    <span><i class="legend-dot" style="background: var(--err);"></i>分心</span>
+                    <span><i class="legend-dot" style="background: rgba(99, 102, 241, 0.45); border: 1px solid #818cf8;"></i>睡眠</span>
+                    <span><i class="legend-dot" style="background: rgba(129, 140, 248, 0.35); border-top: 2px solid #818cf8;"></i>多端并行</span>
+                  </div>
+                  <div class="row" style="gap: 6px; flex-wrap: wrap;">
+                    <div class="seg-group" id="ctx-swimlane-zoom">
+                      <button type="button" class="seg-btn active" data-zoom="active" onclick="setTimelineZoom('active', this)">活跃</button>
+                      <button type="button" class="seg-btn" data-zoom="awake" onclick="setTimelineZoom('awake', this)">醒后</button>
+                      <button type="button" class="seg-btn" data-zoom="day" onclick="setTimelineZoom('day', this)">全天 24h</button>
+                      <button type="button" class="seg-btn" data-zoom="3h" onclick="setTimelineZoom('3h', this)">近 3h</button>
+                    </div>
+                    <button type="button" class="toggle-pill" id="btn-toggle-idle" onclick="toggleTimelineIdle()">显示空闲</button>
+                  </div>
+                </div>
+                <div class="swimlane-svg-wrap" id="ctx-swimlane-body"></div>
+              </div>
+
+              <div class="row" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                <div class="seg-group" id="ctx-timeline-device-seg"></div>
+                <div class="seg-group" id="ctx-timeline-view-seg">
+                  <button type="button" class="seg-btn active" data-view="cluster" onclick="setTimelineViewMode('cluster', this)">并发聚合</button>
+                  <button type="button" class="seg-btn" data-view="flat" onclick="setTimelineViewMode('flat', this)">平铺明细</button>
+                </div>
+              </div>
+              <div class="feed" id="ctx-timeline-list" style="max-height: 360px; overflow-y: auto; gap: 6px;"></div>
+            </div>
+
+            <div class="card col">
+              <div class="card-head" style="margin-bottom: 2px;">
+                <div>
+                  <div class="card-title">Mac 应用 & 网页实时统计</div>
+                  <div class="card-sub">精细区分工作创作网页与娱乐站点</div>
+                </div>
+                <span class="chip" id="act-streak-chip">摸鱼连续 0s</span>
+              </div>
+              <div class="row-card" style="justify-content: space-between;">
+                <div style="min-width: 0; flex: 1;">
+                  <div class="row" style="gap: 8px;">
+                    <strong id="act-cur-app" style="font-size: 14.5px;">检测中...</strong>
+                    <span id="act-cur-cat" class="chip">neutral</span>
+                  </div>
+                  <div class="card-sub" id="act-cur-tab" style="margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">--</div>
+                </div>
+                <div style="text-align: right;">
+                  <div style="font-size: 22px; font-weight: 800; color: var(--ok); font-variant-numeric: tabular-nums;" id="act-focus-ratio">—</div>
+                  <div class="card-sub">今日 Mac 专注率</div>
+                </div>
+              </div>
+              <div>
+                <div class="row" style="justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 6px;">
+                  <span>专注 <strong id="act-focus-min" style="color: var(--ok);">0</strong>m</span>
+                  <span>摸鱼 <strong id="act-dist-min" style="color: var(--err);">0</strong>m</span>
+                  <span>中性 <strong id="act-neu-min" style="color: var(--text);">0</strong>m</span>
+                </div>
+                <div style="height: 9px; border-radius: 99px; background: rgba(255,255,255,0.06); overflow: hidden; display: flex;">
+                  <div id="act-bar-focus" style="width: 0%; background: var(--ok); transition: width .3s;"></div>
+                  <div id="act-bar-dist" style="width: 0%; background: var(--err); transition: width .3s;"></div>
+                  <div id="act-bar-neutral" style="width: 0%; background: var(--blue); opacity: .55; transition: width .3s;"></div>
+                </div>
+              </div>
+              <div class="feed" id="act-top-apps" style="max-height: 200px; overflow-y: auto;"></div>
+            </div>
+          </div>
+
+          <!-- Sub-View 4: Synchronized Compare Canvas (/insights/compare) -->
+          <div id="insights-panel-compare" class="col hidden" style="gap: 16px;">
+            <div class="card col" style="gap: 14px;">
+              <div class="card-head" style="margin-bottom: 0;">
+                <div>
+                  <div class="card-title">24 小时「生理 × 运动 × 专注」同步共振画布</div>
+                  <div class="card-sub">同一时间轴对齐三轨数据，鼠标悬停任意小时同步读取心率、压力、步数与屏幕专注表现</div>
+                </div>
+                <div class="row" style="gap: 8px;">
+                  <input type="date" id="compare-date-input" style="width: auto; padding: 6px 10px;" onchange="loadInsightsComparison(this.value)" />
+                  <button class="btn btn-sm" onclick="loadInsightsComparison()">刷新</button>
+                </div>
+              </div>
+              <div id="rhythm-hover-readout" class="rhythm-readout">
+                <span>💡 将鼠标移动到下方任意时段，查看该小时的生理心率、步数脉冲与屏幕专注状态</span>
+              </div>
+              <div class="rhythm-canvas-wrap">
+                <div id="rhythm-canvas-body"></div>
+              </div>
+              <div id="compare-takeaways" class="insight-takeaway-grid"></div>
+            </div>
+
+            <div class="card col" style="gap: 12px;">
+              <div class="card-head" style="margin-bottom: 0;">
+                <div>
+                  <div class="card-title">近 7 天睡眠时长 vs 次日专注产出</div>
+                  <div class="card-sub">紫色柱为睡眠小时数，绿线为当日学习和创作类应用的去重分钟数，蓝虚线为专注率</div>
+                </div>
+              </div>
+              <div class="spark-wrap" id="sleep-focus-chart-box" style="height: 210px;"></div>
+              <div id="ins-study-build-bar"></div>
+            </div>
+          </div>
+
+          <!-- Sub-View 5: Visual Tag Pill Rules (/insights/rules) -->
+          <div id="insights-panel-rules" class="col hidden" style="gap: 16px;">
+            <div class="card col" style="gap: 14px;">
+              <div class="card-head" style="margin-bottom: 0;">
+                <div>
+                  <div class="card-title">防分心监测开关与宽限期</div>
+                  <div class="card-sub">按域名与桌面应用精确区分「专注白名单」与「分心黑名单」</div>
+                </div>
+              </div>
+              <div class="grid-3" style="gap: 10px;">
+                <div class="switch-row"><span class="switch-label">开启 Mac 活跃监控</span><label class="switch"><input type="checkbox" disabled id="cfg-mac-en" /><span class="switch-slider"></span></label></div>
+                <div class="switch-row"><span class="switch-label">手环音乐屏专注 HUD</span><label class="switch"><input type="checkbox" disabled id="cfg-hud-en" /><span class="switch-slider"></span></label></div>
+                <div class="switch-row">
+                  <span class="switch-label">分心宽限期 (秒)</span>
+                  <input disabled id="cfg-grace-sec" type="number" min="10" max="600" style="width: 84px; padding: 5px 8px; text-align: center;" />
+                </div>
+              </div>
+
+              <!-- Hidden canonical CSV inputs synced with Tag Pill Editors -->
+              <input type="hidden" id="cfg-url-whitelist" />
+              <input type="hidden" id="cfg-url-blacklist" />
+              <input type="hidden" id="cfg-whitelist" />
+              <input type="hidden" id="cfg-blacklist" />
+
+              <div class="grid-2" style="gap: 14px;">
+                <div class="rules-zone allow">
+                  <div class="row" style="justify-content: space-between;">
+                    <strong style="font-size: 13.5px; color: #34d399;">✓ 网站白名单（专注 / 资料）</strong>
+                    <span class="card-sub">支持域名或关键词</span>
+                  </div>
+                  <div id="tags-url-whitelist" class="tag-list"></div>
+
+                </div>
+
+                <div class="rules-zone block">
+                  <div class="row" style="justify-content: space-between;">
+                    <strong style="font-size: 13.5px; color: #fb7185;">✕ 网站黑名单（分心触发提醒）</strong>
+                    <span class="card-sub">支持域名或关键词</span>
+                  </div>
+                  <div id="tags-url-blacklist" class="tag-list"></div>
+
+                </div>
+
+                <div class="rules-zone allow">
+                  <div class="row" style="justify-content: space-between;">
+                    <strong style="font-size: 13.5px; color: #34d399;">✓ 桌面应用白名单</strong>
+                    <span class="card-sub">IDE / 文档 / 创作工具</span>
+                  </div>
+                  <div id="tags-app-whitelist" class="tag-list"></div>
+
+                </div>
+
+                <div class="rules-zone block">
+                  <div class="row" style="justify-content: space-between;">
+                    <strong style="font-size: 13.5px; color: #fb7185;">✕ 桌面应用黑名单</strong>
+                    <span class="card-sub">游戏 / 娱乐客户端</span>
+                  </div>
+                  <div id="tags-app-blacklist" class="tag-list"></div>
+
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="swimlane-tooltip" class="swimlane-tooltip hidden"></div>
+        </section>

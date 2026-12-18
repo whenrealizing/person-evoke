@@ -1,3 +1,5 @@
+import { loadOverview } from "./overview.js";
+import { renderDay, renderSleepWeek, taskDay } from "./day.js";
 import {
   api,
   closeModal,
@@ -11,7 +13,13 @@ import {
   todayDateStr,
   withBtn,
 } from "../api.js";
-import { renderSparkline } from "../charts.js";
+import {
+  renderRhythmCompareCanvas,
+  renderSleepFocusChart,
+  renderSparkline,
+  renderWorkoutTrendChart,
+} from "../charts.js";
+import { syncBrowserUrl } from "../router.js";
 import {
   CAT_CHIP,
   CAT_TEXT,
@@ -31,18 +39,27 @@ export function applyActivityCurrentUI(cur, streakSec) {
   const catText = CAT_TEXT[cat] || cat;
   const catClass = "chip " + (CAT_CHIP[cat] || "");
 
-  document.getElementById("home-mac-app").textContent = label;
+  const hApp = document.getElementById("home-mac-app");
+  if (hApp) hApp.textContent = label;
   const hCat = document.getElementById("home-mac-cat");
-  hCat.textContent = catText;
-  hCat.className = catClass;
+  if (hCat) {
+    hCat.textContent = catText;
+    hCat.className = catClass;
+  }
 
-  document.getElementById("act-cur-app").textContent = label;
+  const aApp = document.getElementById("act-cur-app");
+  if (aApp) aApp.textContent = label;
   const aCat = document.getElementById("act-cur-cat");
-  aCat.textContent = catText;
-  aCat.className = catClass;
-  document.getElementById("act-cur-tab").textContent = cur.tab_title
-    ? `${cur.tab_title}${cur.tab_url ? ` · ${cur.tab_url}` : ""}`
-    : (cur.bundle_id || "--");
+  if (aCat) {
+    aCat.textContent = catText;
+    aCat.className = catClass;
+  }
+  const aTab = document.getElementById("act-cur-tab");
+  if (aTab) {
+    aTab.textContent = cur.tab_title
+      ? `${cur.tab_title}${cur.tab_url ? ` · ${cur.tab_url}` : ""}`
+      : (cur.bundle_id || "--");
+  }
 
   if (streakSec != null) {
     const sc = document.getElementById("act-streak-chip");
@@ -59,10 +76,12 @@ export async function loadActivitySummary() {
     const dm = d.distraction_minutes || 0;
     const nm = d.neutral_minutes || 0;
     const tot = Math.max(0.1, fm + dm + nm);
-    const ratio = d.focus_ratio_percent ?? 100;
-    document.getElementById("m-focus-ratio").textContent = `${ratio}%`;
-    document.getElementById("nav-pill-focus").textContent = `${ratio}%`;
-    document.getElementById("act-focus-ratio").textContent = `${ratio}%`;
+    const ratio = d.focus_ratio_percent == null ? "—" : d.focus_ratio_percent + "%";
+    document.getElementById("m-focus-ratio").textContent = ratio;
+    const pill = document.getElementById("nav-pill-focus");
+    pill.hidden = ratio === "—";
+    pill.textContent = "Mac " + ratio;
+    document.getElementById("act-focus-ratio").textContent = ratio;
     document.getElementById("act-focus-min").textContent = fm.toFixed(1);
     document.getElementById("act-dist-min").textContent = dm.toFixed(1);
     document.getElementById("act-neu-min").textContent = nm.toFixed(1);
@@ -469,7 +488,7 @@ export function renderDailyTimeline() {
   const sleepMin = wcs.sleep_min ?? 0;
 
   document.getElementById("kpi-active-val").textContent = activeMin > 0 ? fmtMins(activeMin) : "0m";
-  document.getElementById("kpi-focus-ratio").textContent = (focusMin + distMin) > 0 ? `专注度 ${wcs.focus_ratio_pct ?? 100}%` : "暂无分心";
+  document.getElementById("kpi-focus-ratio").textContent = (focusMin + distMin) > 0 ? `专注度 ${wcs.focus_ratio_pct ?? "—"}%` : "暂无数据";
   const activeParts = [];
   if (focusMin > 0) activeParts.push(`专注 ${fmtMins(focusMin)}`);
   if (neutralMin > 0) activeParts.push(`中性 ${fmtMins(neutralMin)}`);
@@ -656,12 +675,24 @@ export function renderDailyTimeline() {
   }).join("") || `<div class="empty-state" style="padding:14px;">${emptyMsg}</div>`;
 }
 
+export async function refreshTodayTimeline() {
+  try {
+    state.todayTimeline = await api("/api/timeline?date=" + todayDateStr());
+    renderDay();
+  } catch { showToast("设备记录刷新失败", "err"); }
+}
+
 export async function loadDailyTimeline() {
   const dateInput = document.getElementById("ctx-timeline-date");
   if (dateInput && !dateInput.value) dateInput.value = todayDateStr();
   const targetDate = (dateInput && dateInput.value) ? dateInput.value : todayDateStr();
   try {
     const d = await api(`/api/timeline?date=${encodeURIComponent(targetDate)}&rebuild=1`);
+    if (targetDate === todayDateStr()) {
+      state.todayTimeline = d;
+      renderDay();
+    }
+    if (dateInput?.value !== targetDate) return;
     state.timelineData = d;
     renderDailyTimeline();
   } catch (_) {}
@@ -683,7 +714,7 @@ export async function labelCurrentPlace() {
 export async function loadStudyTasks(onRendered) {
   const d = await api("/api/study/tasks");
   state.tasks.clear();
-  const tasks = d.tasks || [];
+  const tasks = (d.tasks || []).sort((a,b) => taskDay(a).localeCompare(taskDay(b)) || (a.scheduled_time || "").localeCompare(b.scheduled_time || ""));
   const pendingCount = tasks.filter((t) => t.status !== "completed").length;
   const pill = document.getElementById("tasks-count-pill");
   if (pill) {
@@ -693,36 +724,52 @@ export async function loadStudyTasks(onRendered) {
   document.getElementById("tasks-list").innerHTML = tasks.map((t) => {
     state.tasks.set(t.id, t);
     const cls = t.status === "overdue" ? "danger-left" : (t.status === "active" ? "accent-left" : "");
+    const tierTxt = t.priority_tier === "core" ? "核心" : (t.priority_tier === "secondary" ? "重点" : "");
     return `
       <div class="row-card ${cls}">
         <div style="min-width:0; flex:1;">
           <div class="row" style="gap: 7px;">
+            ${tierTxt ? `<span class="chip ${t.priority_tier === "core" ? "blue" : ""}">${tierTxt}</span>` : ""}
             <strong>${escapeHtml(t.title)}</strong>
-            <span class="chip blue">${escapeHtml(t.subject)}</span>
+            ${t.project_title ? `<span class="chip indigo">${escapeHtml(t.project_title)}</span>` : `<span class="chip blue">${escapeHtml(t.subject)}</span>`}
             <span class="chip ${t.status === "overdue" ? "err" : (t.status === "completed" ? "ok" : "warn")}">${TASK_STATUS_TEXT[t.status] || t.status}</span>
           </div>
-          <div class="card-sub" style="margin-top:4px;">预计 ${t.planned_minutes}m · ${t.deadline ? `截止 ${escapeHtml(t.deadline)}` : "无截止"} · ${STRICT_TEXT[t.strictness] || t.strictness}</div>
-        </div>
-        <div class="row" style="gap: 6px;">
-          ${t.status !== "completed" ? `<button class="btn btn-primary btn-sm" onclick="startTaskFocus(${t.id}, this)">专注</button>` : ""}
-          ${t.status !== "completed" ? `<button class="btn btn-ok btn-sm" onclick="completeStudyTask(${t.id})">完成</button>` : ""}
-          <button class="btn btn-sm" onclick="openTaskModal(${t.id})">编辑</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteStudyTask(${t.id})">删</button>
+          <div class="card-sub" style="margin-top:4px;">
+            ${escapeHtml(taskDay(t) || "未排期")} ${escapeHtml(t.scheduled_time?.slice(11,16))} · 预计 ${t.planned_minutes} 分钟 · ${t.deadline ? `截止 ${escapeHtml(t.deadline)}` : "无截止"} · ${STRICT_TEXT[t.strictness] || t.strictness}
+            ${t.first_step_8m ? ` · 8m起步: ${escapeHtml(t.first_step_8m)}` : ""}
+          </div>
         </div>
       </div>`;
-  }).join("") || `<div class="empty-state" style="padding: 14px;">暂无学习任务，点击右上角「+ 新建任务」</div>`;
+  }).join("") || `<div class="empty-state" style="padding: 14px;">暂无待办任务</div>`;
   onRendered?.();
 }
 
 export function openTaskModal(id = null) {
   state.editingTaskId = id;
   const t = id !== null ? state.tasks.get(id) : null;
-  document.getElementById("task-modal-title").textContent = t ? `编辑任务 #${id}` : "新建学习任务";
+  document.getElementById("task-modal-title").textContent = t ? `编辑待办 #${id}` : "新建待办任务";
   document.getElementById("task-title").value = t ? t.title : "";
   document.getElementById("task-subject").value = t ? (t.subject || "通用学习") : "通用学习";
   document.getElementById("task-mins").value = t ? t.planned_minutes : 45;
+  const start = document.getElementById("task-start");
+  start.value = t?.scheduled_time ? taskDay(t) + "T" + t.scheduled_time.slice(11,16) : "";
+  start.defaultValue = start.value;
   document.getElementById("task-deadline").value = t ? toDatetimeLocalVal(t.deadline) : "";
   document.getElementById("task-strictness").value = t ? (t.strictness || "normal") : "normal";
+  const projSel = document.getElementById("task-project-id");
+  if (projSel) {
+    const opts = [`<option value="">不关联项目</option>`].concat(
+      (state.goals || []).filter((g) => g.kind !== "long_term").map((g) => `<option value="${g.id}">${escapeHtml(g.title)}</option>`),
+    );
+    projSel.innerHTML = opts.join("");
+    projSel.value = t && t.project_id ? String(t.project_id) : "";
+  }
+  const tierEl = document.getElementById("task-priority-tier");
+  if (tierEl) tierEl.value = t ? (t.priority_tier || "normal") : "core";
+  const kindEl = document.getElementById("task-kind");
+  if (kindEl) kindEl.value = t ? (t.task_kind || "general") : "build";
+  const stepEl = document.getElementById("task-first-step");
+  if (stepEl) stepEl.value = t ? (t.first_step_8m || "") : "";
   openModal("modal-task");
 }
 
@@ -730,13 +777,22 @@ export async function submitStudyTask(btn, hooks = {}) {
   const title = document.getElementById("task-title").value.trim();
   if (!title) return showToast("请输入任务名称", "err");
   const prev = state.editingTaskId !== null ? state.tasks.get(state.editingTaskId) : null;
+  const start = document.getElementById("task-start");
+  const projRaw = document.getElementById("task-project-id")?.value || "";
   const body = {
     title,
     subject: document.getElementById("task-subject").value.trim() || "通用学习",
     planned_minutes: Number(document.getElementById("task-mins").value || 45),
+    scheduled_time: start.value,
+    scheduled_date: start.value === start.defaultValue ? (prev?.scheduled_date || "") : start.value.slice(0,10),
+    is_recovery: Boolean(prev?.is_recovery),
     deadline: document.getElementById("task-deadline").value,
     strictness: document.getElementById("task-strictness").value,
     status: prev ? prev.status : "pending",
+    project_id: projRaw ? Number(projRaw) : null,
+    priority_tier: document.getElementById("task-priority-tier")?.value || "normal",
+    task_kind: document.getElementById("task-kind")?.value || "general",
+    first_step_8m: document.getElementById("task-first-step")?.value.trim() || "",
   };
   await withBtn(btn, "保存中...", async () => {
     try {
@@ -798,6 +854,8 @@ export function stressLevelLabel(v) {
 export function applyHealthOverviewUI(ov) {
   if (!ov) return;
   state.healthMetrics = ov;
+  renderSleepWeek(ov.sleep_sessions || []);
+  renderDay();
   const lat = ov.latest || {};
   const sl = ov.latest_sleep || null;
 
@@ -876,7 +934,224 @@ export async function loadSnapshots() {
     const d = await api("/api/monitor/snapshots?limit=24");
     state.snapshots = d.snapshots || [];
     renderSparkline();
-    document.getElementById("snapshots-strip").innerHTML = state.snapshots.slice(0, 6).map((s) => `
-      <div class="chip">${escapeHtml((s.created_at || "").slice(11, 16))} · ${s.battery_percent ?? "-"}% · 步${s.steps ?? "-"} · 心${s.heart_rate_bpm ?? "-"}</div>`).join("");
+    const strip = document.getElementById("snapshots-strip");
+    if (strip) {
+      strip.innerHTML = state.snapshots.slice(0, 6).map((s) => `
+        <div class="chip">${escapeHtml((s.created_at || "").slice(11, 16))} · ${s.battery_percent ?? "-"}% · 步${s.steps ?? "-"} · 心${s.heart_rate_bpm ?? "-"}</div>`).join("");
+    }
   } catch (_) {}
+}
+
+export function switchInsightsSubTab(sub, { updateUrl = true } = {}) {
+  const valid = ["overview", "health", "workouts", "screen", "compare", "rules"];
+  const target = valid.includes(sub) ? sub : "overview";
+  state.insightsSubTab = target;
+  document.querySelectorAll("#insights-sub-seg .seg-btn").forEach((b) => {
+    const active = b.dataset.isub === target;
+    b.classList.toggle("active", active);
+    b.classList.toggle("amber", active);
+  });
+  for (const s of valid) {
+    document.getElementById(`insights-panel-${s}`)?.classList.toggle("hidden", s !== target);
+  }
+  if (updateUrl) {
+    syncBrowserUrl("insights", target);
+  }
+  if (target === "overview") {
+    loadOverview();
+  } else if (target === "health") {
+    loadHealthMetrics();
+    loadSnapshots();
+  } else if (target === "workouts") {
+    loadWorkouts();
+  } else if (target === "screen") {
+    loadUnifiedContext();
+    loadDailyTimeline();
+    loadActivitySummary();
+  } else if (target === "compare") {
+    loadInsightsComparison();
+  } else if (target === "rules") {
+    renderAllRuleTagEditors();
+  }
+}
+
+export async function loadWorkouts() {
+  try {
+    const d = await api("/api/health/workouts?days=7");
+    state.workoutsOverview = d;
+    renderDay();
+    renderWorkoutsUI(d);
+  } catch (_) {}
+}
+
+export function renderWorkoutsUI(d) {
+  if (!d) return;
+  const t = d.today || {};
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setTxt("wk-today-steps", t.steps != null ? Number(t.steps).toLocaleString() : "0");
+  setTxt("wk-today-steps-pct", `${t.steps_pct ?? 0}%`);
+  const bar = document.getElementById("wk-steps-bar");
+  if (bar) bar.style.width = `${Math.min(100, t.steps_pct ?? 0)}%`;
+  setTxt("wk-today-cal", `${t.calories ?? 0} kcal`);
+  setTxt("wk-today-dist", `${Number(t.distance_km ?? 0).toFixed(2)} km`);
+  setTxt("wk-today-active", `${t.active_minutes ?? 0} min`);
+  setTxt("wk-today-stand", `站立 ${t.standing_hours ?? 0} 小时 · 运动 ${t.workout_count ?? 0} 次`);
+
+  // Also refresh Today Workbench workout strip
+  setTxt("wb-strip-steps", `${t.steps != null ? Number(t.steps).toLocaleString() : "--"} 步`);
+  setTxt("wb-strip-cal", `${t.calories ?? 0} kcal · ${Number(t.distance_km ?? 0).toFixed(1)}km`);
+
+  renderWorkoutTrendChart(d.daily_series || []);
+
+  const listEl = document.getElementById("workouts-session-list");
+  if (!listEl) return;
+  const rows = d.workouts || [];
+  const sportIcons = {
+    running: "🏃",
+    walking: "🚶",
+    cycling: "🚴",
+    strength: "🏋️",
+    hiit: "⚡",
+    swimming: "🏊",
+    yoga: "🧘",
+    badminton: "🏸",
+    other: "🏅",
+  };
+  listEl.innerHTML = rows.map((w) => `
+    <div class="row-card">
+      <div style="min-width:0;flex:1;">
+        <div class="row" style="gap:8px;flex-wrap:wrap;">
+          <span>${sportIcons[w.sport_type] || "🏅"}</span>
+          <strong>${escapeHtml(w.title || w.sport_type)}</strong>
+          <span class="chip ok">${w.duration_min} 分钟</span>
+          ${w.calories ? `<span class="chip warn">${w.calories} kcal</span>` : ""}
+          ${w.distance_m ? `<span class="chip blue">${(w.distance_m / 1000).toFixed(2)} km</span>` : ""}
+          ${w.avg_hr ? `<span class="chip">均心率 ${w.avg_hr} bpm</span>` : ""}
+          <span class="chip">${w.source === "band_auto" ? "手环识别" : (w.source === "ai_mcp" ? "Agent 同步" : "记录")}</span>
+        </div>
+        <div class="card-sub" style="margin-top:4px;">
+          ${escapeHtml((w.started_at || "").slice(5, 16))}${w.ended_at ? ` → ${escapeHtml(w.ended_at.slice(11, 16))}` : ""}
+          ${w.steps ? ` · ${w.steps} 步` : ""}
+          ${w.notes ? ` · ${escapeHtml(w.notes)}` : ""}
+        </div>
+      </div>
+    </div>
+  `).join("") || `<div class="empty-state">近 7 天暂无独立运动记录。佩戴手环连续健走/跑步后点击「同步体征文件」会自动识别，也可以直接告诉 Agent「我刚才跑步 30 分钟」由 Agent 同步记录。</div>`;
+}
+
+export async function deleteWorkoutItem(id) {
+  try {
+    await api(`/api/health/workouts/${id}`, { method: "DELETE" });
+    showToast("运动记录已删除", "ok");
+    loadWorkouts();
+  } catch (e) {
+    showToast("删除失败: " + e.message, "err");
+  }
+}
+
+export async function loadInsightsComparison(dateStr = "") {
+  const dInp = document.getElementById("compare-date-input");
+  const target = dateStr || (dInp && dInp.value) || todayDateStr();
+  if (dInp && !dInp.value) dInp.value = target;
+  try {
+    const [rhythm, bundle] = await Promise.all([
+      api(`/api/insights/rhythm?date=${encodeURIComponent(target)}`),
+      api(`/api/review/bundle?date=${encodeURIComponent(target)}&days=7`),
+    ]);
+    state.reviewBundle = bundle;
+    renderRhythmCompareCanvas(rhythm);
+
+    const tkEl = document.getElementById("compare-takeaways");
+    if (tkEl) {
+      tkEl.innerHTML = (rhythm.insights || []).map((it) => `
+        <div class="takeaway-card ${escapeHtml(it.kind || "blue")}">
+          <div class="takeaway-title">${escapeHtml(it.title)}</div>
+          <div class="takeaway-val">${escapeHtml(it.value)}</div>
+          <div class="takeaway-sub">${escapeHtml(it.detail)}</div>
+        </div>
+      `).join("");
+    }
+
+    renderSleepFocusChart(bundle.sleep_focus_series || []);
+    const scr = bundle.screen_and_learning || {};
+    const bEl = document.getElementById("ins-study-build-bar");
+    if (bEl) {
+      const bm = scr.build_minutes || 0;
+      const sm = scr.study_minutes || 0;
+      const nm = scr.neutral_minutes || 0;
+      const dm = scr.distraction_minutes || 0;
+      const mixed = scr.mixed_minutes || 0;
+      const tot = Math.max(0.1, bm + sm + nm + dm + mixed);
+      bEl.innerHTML = `
+        <div class="row" style="justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px;">
+          <span>创作输出 <strong style="color:var(--ok);">${bm}m</strong></span>
+          <span>学习输入 <strong style="color:var(--blue);">${sm}m</strong></span>
+          <span>并行 ${mixed}m</span><span>中性 <strong style="color:var(--text-2);">${nm}m</strong></span>
+          <span>分心 <strong style="color:var(--err);">${dm}m</strong></span>
+        </div>
+        <div style="height:9px;border-radius:99px;background:rgba(255,255,255,0.06);overflow:hidden;display:flex;">
+          <div style="width:${(bm / tot) * 100}%;background:var(--ok);"></div>
+          <div style="width:${(sm / tot) * 100}%;background:var(--blue);"></div>
+          <div style="width:${(mixed / tot) * 100}%;background:var(--indigo);"></div>
+          <div style="width:${(nm / tot) * 100}%;background:#64748b;"></div>
+          <div style="width:${(dm / tot) * 100}%;background:var(--err);"></div>
+        </div>`;
+    }
+  } catch (_) {}
+}
+
+// Visual Tag Pill Editor for Allowlist / Blocklist Rules
+const RULE_FIELD_META = [
+  { inputId: "cfg-url-whitelist", listId: "tags-url-whitelist", kind: "allow" },
+  { inputId: "cfg-url-blacklist", listId: "tags-url-blacklist", kind: "block" },
+  { inputId: "cfg-whitelist", listId: "tags-app-whitelist", kind: "allow" },
+  { inputId: "cfg-blacklist", listId: "tags-app-blacklist", kind: "block" },
+];
+
+function _parseTags(str) {
+  return String(str || "")
+    .split(/[,，\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function renderAllRuleTagEditors() {
+  for (const m of RULE_FIELD_META) {
+    const inp = document.getElementById(m.inputId);
+    const box = document.getElementById(m.listId);
+    if (!inp || !box) continue;
+    const tags = _parseTags(inp.value);
+    box.innerHTML = tags.map((t, i) => `
+      <span class="tag-pill ${m.kind}">
+        ${escapeHtml(t)}
+      </span>
+    `).join("") || `<span class="card-sub">暂无条目</span>`;
+  }
+}
+
+export function addRuleTag(inputId, addInputId) {
+  const hidden = document.getElementById(inputId);
+  const addInp = document.getElementById(addInputId);
+  if (!hidden || !addInp) return;
+  const raw = addInp.value.trim();
+  if (!raw) return;
+  const cur = _parseTags(hidden.value);
+  for (const part of _parseTags(raw)) {
+    if (!cur.includes(part)) cur.push(part);
+  }
+  hidden.value = cur.join(", ");
+  addInp.value = "";
+  renderAllRuleTagEditors();
+}
+
+export function removeRuleTag(inputId, idx) {
+  const hidden = document.getElementById(inputId);
+  if (!hidden) return;
+  const cur = _parseTags(hidden.value);
+  cur.splice(idx, 1);
+  hidden.value = cur.join(", ");
+  renderAllRuleTagEditors();
 }

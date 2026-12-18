@@ -45,6 +45,7 @@ export function initSSE(handlers) {
         if (Date.now() - _lastCtxSyncMs > 15000) {
           _lastCtxSyncMs = Date.now();
           handlers.loadUnifiedContext?.();
+          handlers.loadWorkbench?.();
         }
       } else if (type === "weather_update") {
         handlers.applyWeatherUI?.(d);
@@ -72,6 +73,29 @@ export function initSSE(handlers) {
         document.getElementById("rpk-progress-text").textContent = `上传分片 ${d.part ?? 0}/${d.total ?? 0}...`;
       } else if (type === "rpk_installed") {
         handlers.loadRpks?.();
+      } else if (type === "workbench_update") {
+        handlers.refreshAgentData?.();
+        handlers.loadWorkbench?.();
+      } else if (type === "review_updated") {
+        handlers.refreshCoach?.();
+        handlers.refreshAgentData?.();
+        handlers.loadWorkbench?.();
+        handlers.loadReviewBundle?.();
+      } else if (type === "micro_nudge") {
+        showToast("已坐在电脑前一段时间，先做 8 分钟起步试试", "ok");
+        handlers.loadWorkbench?.();
+      } else if (type === "micro_completed") {
+        showToast(`8 分钟起步已完成：「${d.title || "核心任务"}」，可顺势继续 1 小时`, "ok");
+        handlers.loadWorkbench?.();
+      } else if (type === "distraction_prompt") {
+        showToast(`当前为什么停下来？(${d.app_or_domain || "分心提醒"})`, "err");
+        handlers.loadWorkbench?.();
+      } else if (type === "stuck_help") {
+        showToast("已记录卡点，可在今日工作台做 2 步拆解", "ok");
+        handlers.openStuckHelpModal?.(d);
+      } else if (type === "bedtime_review") {
+        showToast(`距离目标入睡 ${d.bedtime_target || "23:30"} 还有 1 小时，可开始 3 分钟复盘`, "ok");
+        handlers.loadWorkbench?.();
       }
     } catch (_) {}
   };
@@ -90,5 +114,12 @@ export function initSSE(handlers) {
     "health_synced",
     "rpk_progress",
     "rpk_installed",
+    "workbench_update",
+    "review_updated",
+    "micro_nudge",
+    "micro_completed",
+    "distraction_prompt",
+    "stuck_help",
+    "bedtime_review",
   ].forEach((name) => es.addEventListener(name, (msg) => handleEvent(name, msg)));
 }

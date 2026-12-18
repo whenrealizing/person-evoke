@@ -7,6 +7,9 @@ def test_static_and_health_endpoints(client: TestClient) -> None:
     r_index = client.get("/")
     assert r_index.status_code == 200
     assert "Person Evoke" in r_index.text
+    assert client.get("/static/index.html").text == r_index.text
+    for element in ("day-recap", "today-agenda", "task-start", "sleep-week", "tab-settings"):
+        assert r_index.text.count(f'id="{element}"') == 1
 
     r_css = client.get("/static/css/tokens.css")
     assert r_css.status_code == 200

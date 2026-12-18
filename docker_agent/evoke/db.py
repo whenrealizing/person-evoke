@@ -252,6 +252,106 @@ CREATE TABLE IF NOT EXISTS sleep_sessions (
     stages_json TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS goals_projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL DEFAULT 'monthly',
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    worst_case_warning TEXT NOT NULL DEFAULT '',
+    parent_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'active',
+    target_date TEXT NOT NULL DEFAULT '',
+    progress_pct INTEGER NOT NULL DEFAULT 0,
+    meta_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    log_date TEXT NOT NULL,
+    progress_type TEXT NOT NULL DEFAULT 'internal_build',
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    release_url TEXT NOT NULL DEFAULT '',
+    feedback_due_at TEXT NOT NULL DEFAULT '',
+    external_feedback TEXT NOT NULL DEFAULT '',
+    feedback_recorded_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_logs_proj_date ON project_logs(project_id, log_date);
+CREATE INDEX IF NOT EXISTS idx_project_logs_type_date ON project_logs(progress_type, log_date);
+CREATE TABLE IF NOT EXISTS focus_experiments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    metric TEXT NOT NULL,
+    enrolled TEXT NOT NULL,
+    stopped TEXT,
+    UNIQUE(metric, enrolled)
+);
+CREATE TABLE IF NOT EXISTS daily_reviews (
+    review_date TEXT PRIMARY KEY,
+    energy_score INTEGER,
+    energy_level TEXT NOT NULL DEFAULT 'normal',
+    day_mode TEXT NOT NULL DEFAULT 'normal',
+    wakeup_at TEXT NOT NULL DEFAULT '',
+    sleep_minutes INTEGER,
+    core_focus_minutes REAL NOT NULL DEFAULT 0,
+    summary_md TEXT NOT NULL DEFAULT '',
+    health_analysis TEXT NOT NULL DEFAULT '',
+    learning_analysis TEXT NOT NULL DEFAULT '',
+    output_analysis TEXT NOT NULL DEFAULT '',
+    suggestions_json TEXT NOT NULL DEFAULT '[]',
+    qa_json TEXT NOT NULL DEFAULT '[]',
+    next_first_step TEXT NOT NULL DEFAULT '',
+    next_core_task TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL DEFAULT 'manual',
+    review_date TEXT NOT NULL DEFAULT '',
+    converted_project_id INTEGER,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS intervention_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    trigger_type TEXT NOT NULL,
+    strategy TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    energy_score INTEGER,
+    energy_level TEXT NOT NULL DEFAULT 'normal',
+    user_choice TEXT NOT NULL DEFAULT '',
+    choice_at TEXT NOT NULL DEFAULT '',
+    evaluated_at TEXT NOT NULL DEFAULT '',
+    effective_focus INTEGER,
+    meta_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_intervention_created ON intervention_logs(created_at);
+CREATE TABLE IF NOT EXISTS workouts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL DEFAULT '',
+    duration_min INTEGER NOT NULL DEFAULT 0,
+    sport_type TEXT NOT NULL DEFAULT 'walking',
+    title TEXT NOT NULL DEFAULT '',
+    calories INTEGER NOT NULL DEFAULT 0,
+    distance_m INTEGER NOT NULL DEFAULT 0,
+    steps INTEGER NOT NULL DEFAULT 0,
+    avg_hr INTEGER,
+    max_hr INTEGER,
+    source TEXT NOT NULL DEFAULT 'band_auto',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workouts_started ON workouts(started_at DESC);
 """
 
 _MIGRATIONS: Dict[str, tuple[str, ...]] = {
@@ -281,6 +381,19 @@ _MIGRATIONS: Dict[str, tuple[str, ...]] = {
         "push_notify INTEGER NOT NULL DEFAULT 0",
         "vibrate INTEGER NOT NULL DEFAULT 0",
         "last_fired_date TEXT NOT NULL DEFAULT ''",
+    ),
+    "study_tasks": (
+        "project_id INTEGER",
+        "priority_tier TEXT NOT NULL DEFAULT 'normal'",
+        "task_kind TEXT NOT NULL DEFAULT 'general'",
+        "first_step_8m TEXT NOT NULL DEFAULT ''",
+        "is_recovery INTEGER NOT NULL DEFAULT 0",
+        "scheduled_date TEXT NOT NULL DEFAULT ''",
+    ),
+    "focus_sessions": (
+        "session_kind TEXT NOT NULL DEFAULT 'focus'",
+        "project_id INTEGER",
+        "deliverable TEXT NOT NULL DEFAULT ''",
     ),
 }
 

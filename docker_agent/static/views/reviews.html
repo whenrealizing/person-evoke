@@ -1,0 +1,49 @@
+        <!-- VIEW 5: REVIEWS & THOUGHT NOTES (AGENT-SYNCED ARCHIVE) -->
+        <section id="tab-reviews" class="tab-panel hidden col" style="gap: 16px;">
+          <div class="page-head">
+            <div>
+              <h1>复盘与笔记</h1>
+              <p>按日期回看对话中保存的结论、进展和下一步。</p>
+            </div>
+            <div class="row" style="gap: 8px;">
+              <input type="date" id="rev-date-input" style="width: auto; padding: 6px 10px;" onchange="loadReviewBundle()" />
+            </div>
+          </div>
+
+          <div class="activity-totals" id="review-activities"></div>
+          <div class="kpi-bento-grid" id="rev-objective-kpis"></div>
+
+          <div class="card col" style="gap: 12px;">
+            <div class="card-head" style="margin-bottom: 0;">
+              <div>
+                <div class="card-title">当日复盘</div>
+                <div class="card-sub">睡眠、活动、产出和次日安排</div>
+              </div>
+            </div>
+            <div id="rev-ai-report-box" class="col" style="gap: 10px;"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card col" style="gap: 10px;">
+              <div class="card-title">近期复盘记录</div>
+              <div class="card-sub">点击任意日期切换阅读历史 Agent 复盘</div>
+              <div id="rev-history-list" class="item-list" style="max-height: 260px; overflow-y: auto;"></div>
+            </div>
+            <div class="card col" style="gap: 10px;">
+              <div class="card-title">AI 提醒策略有效率统计</div>
+              <div class="card-sub">记录每次提醒后 15 分钟内是否真正进入专注，自动识别最适合你的辅助方式</div>
+              <div id="rev-strategy-stats" class="item-list" style="max-height: 260px; overflow-y: auto;"></div>
+            </div>
+          </div>
+
+          <div class="card col" style="gap: 12px;">
+            <div class="card-head" style="margin-bottom: 0;">
+              <div>
+                <div class="card-title">思考笔记与灵感库</div>
+                <div class="card-sub">来自日常对话和复盘。</div>
+              </div>
+            </div>
+            <div id="notes-list" class="grid-2"></div>
+          </div>
+
+        </section>

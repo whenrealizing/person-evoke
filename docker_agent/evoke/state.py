@@ -4,6 +4,7 @@ import asyncio
 import collections
 import datetime
 import json
+import time
 from dataclasses import dataclass, field
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
@@ -89,6 +90,51 @@ class AppState:
     last_weather_sync_at: Optional[datetime.datetime] = None
     cached_band_alarms: Optional[List[Dict[str, Any]]] = None
     cached_band_reminders: Optional[List[Dict[str, Any]]] = None
+    temp_whitelist: Dict[str, datetime.datetime] = field(default_factory=dict)
+    rest_until: Optional[datetime.datetime] = None
+    active_desk_streak_sec: int = 0
+    continuous_work_sec: int = 0
+    window_switch_ts: Deque[float] = field(default_factory=lambda: collections.deque(maxlen=240))
+    pending_distraction_prompt: Optional[Dict[str, Any]] = None
+    last_micro_nudge_date: str = ""
+    last_bedtime_nudge_date: str = ""
+    manual_day_mode: Dict[str, str] = field(default_factory=dict)
+
+    def add_temp_whitelist(self, key: str, ttl_min: int = 120) -> None:
+        k = (key or "").strip().lower()
+        if not k:
+            return
+        self.temp_whitelist[k] = now_dt() + datetime.timedelta(minutes=max(5, int(ttl_min)))
+
+    def is_temp_whitelisted(self, haystack: str) -> bool:
+        now = now_dt()
+        expired = [k for k, exp in self.temp_whitelist.items() if exp <= now]
+        for k in expired:
+            self.temp_whitelist.pop(k, None)
+        if not self.temp_whitelist:
+            return False
+        hay = (haystack or "").lower()
+        return any(k in hay for k in self.temp_whitelist)
+
+    def list_temp_whitelist(self) -> List[Dict[str, Any]]:
+        now = now_dt()
+        out: List[Dict[str, Any]] = []
+        for k, exp in list(self.temp_whitelist.items()):
+            if exp <= now:
+                self.temp_whitelist.pop(k, None)
+            else:
+                out.append({"pattern": k, "expires_at": exp.strftime("%Y-%m-%d %H:%M:%S")})
+        return out
+
+    def record_window_switch(self) -> None:
+        self.window_switch_ts.append(time.monotonic())
+
+    def window_switches_last_10m(self) -> int:
+        now_m = time.monotonic()
+        cutoff = now_m - 600.0
+        while self.window_switch_ts and self.window_switch_ts[0] < cutoff:
+            self.window_switch_ts.popleft()
+        return len(self.window_switch_ts)
 
     def get_cached_band_schedules(self) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         alarms = self.cached_band_alarms

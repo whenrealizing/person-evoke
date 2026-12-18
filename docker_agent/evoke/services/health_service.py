@@ -67,6 +67,14 @@ def save_synced_health_data(conn: sqlite3.Connection, sync_res: Dict[str, Any]) 
             rows_to_upsert.append((ts, rec_at, "spo2", float(s["spo2"]), "daily"))
         if s.get("stress") is not None:
             rows_to_upsert.append((ts, rec_at, "stress", float(s["stress"]), "daily"))
+        if s.get("steps") and int(s["steps"]) > 0:
+            rows_to_upsert.append((ts, rec_at, "steps", float(s["steps"]), "daily"))
+        if s.get("calories") and int(s["calories"]) > 0:
+            rows_to_upsert.append((ts, rec_at, "calories", float(s["calories"]), "daily"))
+        if s.get("distance_m") and int(s["distance_m"]) > 0:
+            rows_to_upsert.append((ts, rec_at, "distance_m", float(s["distance_m"]), "daily"))
+
+    workouts_saved = _extract_and_save_auto_workouts(conn, sync_res.get("daily_samples") or [], min_valid_ts)
 
     for s in sync_res.get("manual_samples") or []:
         ts = int(s["ts"])
@@ -199,17 +207,25 @@ def save_synced_health_data(conn: sqlite3.Connection, sync_res: Dict[str, Any]) 
                 ),
             )
     conn.commit()
-    return {"metrics_saved": len(rows_to_upsert), "sleep_sessions_saved": sleep_saved}
+    return {
+        "metrics_saved": len(rows_to_upsert),
+        "sleep_sessions_saved": sleep_saved,
+        "workouts_saved": workouts_saved,
+    }
 
 
-def get_health_overview(conn: sqlite3.Connection, days: int = 7, limit: int = 200) -> Dict[str, Any]:
-    cutoff_ts = int(time.time()) - max(1, int(days)) * 86400
+def get_health_overview(
+    conn: sqlite3.Connection, days: int = 7, limit: int = 200, *, end_date: Optional[datetime.date] = None,
+) -> Dict[str, Any]:
+    until = datetime.datetime.combine(end_date + datetime.timedelta(days=1), datetime.time()) if end_date else now_dt() + datetime.timedelta(seconds=1)
+    end_ts = int(until.timestamp())
+    cutoff_ts = end_ts - max(1, int(days)) * 86400
     lim = max(10, min(int(limit), 500))
 
     def _latest_metric(mtype: str) -> Optional[Dict[str, Any]]:
         r = conn.execute(
-            "SELECT ts, recorded_at, value, source FROM health_metrics WHERE metric_type = ? ORDER BY ts DESC LIMIT 1",
-            (mtype,),
+            "SELECT ts, recorded_at, value, source FROM health_metrics WHERE metric_type = ? AND ts < ? ORDER BY ts DESC LIMIT 1",
+            (mtype, end_ts),
         ).fetchone()
         return dict(r) if r else None
 
@@ -218,17 +234,18 @@ def get_health_overview(conn: sqlite3.Connection, days: int = 7, limit: int = 20
             """
             SELECT ts, recorded_at, value, source
             FROM health_metrics
-            WHERE metric_type = ? AND ts >= ?
+            WHERE metric_type = ? AND ts >= ? AND ts < ?
             ORDER BY ts DESC LIMIT ?
             """,
-            (mtype, cutoff_ts, lim),
+            (mtype, cutoff_ts, end_ts, lim),
         ).fetchall()
         return [dict(r) for r in reversed(rows)]
 
     latest_hr = _latest_metric("heart_rate")
     if latest_hr is None:
         snap_hr = conn.execute(
-            "SELECT created_at, heart_rate_bpm FROM health_snapshots WHERE heart_rate_bpm IS NOT NULL ORDER BY id DESC LIMIT 1"
+            "SELECT created_at, heart_rate_bpm FROM health_snapshots WHERE heart_rate_bpm IS NOT NULL AND created_at < ? ORDER BY id DESC LIMIT 1",
+            (str(until),),
         ).fetchone()
         if snap_hr:
             dt_hr = datetime.datetime.strptime(snap_hr["created_at"], "%Y-%m-%d %H:%M:%S")
@@ -244,7 +261,9 @@ def get_health_overview(conn: sqlite3.Connection, days: int = 7, limit: int = 20
     latest_rr = _latest_metric("respiratory_rate")
 
     sleep_rows = conn.execute(
-        "SELECT * FROM sleep_sessions ORDER BY wakeup_ts DESC LIMIT 7"
+        """SELECT * FROM sleep_sessions WHERE substr(wakeup_at, 1, 10) IN (
+            SELECT DISTINCT substr(wakeup_at, 1, 10) FROM sleep_sessions WHERE wakeup_at < ? ORDER BY 1 DESC LIMIT 7
+        ) ORDER BY wakeup_ts DESC""", (str(until),)
     ).fetchall()
     sleep_list: List[Dict[str, Any]] = []
     for r in sleep_rows:
@@ -456,3 +475,465 @@ def evaluate_snapshot_anomalies(
                     }
                 )
     return alerts
+
+
+_SPORT_LABELS: Dict[str, str] = {
+    "running": "户外跑步",
+    "walking": "健走散步",
+    "cycling": "骑行",
+    "strength": "力量训练",
+    "hiit": "间歇有氧",
+    "swimming": "游泳",
+    "yoga": "拉伸 / 瑜伽",
+    "badminton": "球类运动",
+    "other": "运动训练",
+}
+
+
+def _extract_and_save_auto_workouts(
+    conn: sqlite3.Connection,
+    daily_samples: List[Dict[str, Any]],
+    min_valid_ts: int,
+) -> int:
+    """Detect sustained active movement bouts (>= 10 min) from minute-level band samples."""
+    pts = [s for s in daily_samples if int(s.get("ts") or 0) >= min_valid_ts]
+    if not pts:
+        return 0
+    pts.sort(key=lambda x: int(x["ts"]))
+
+    bouts: List[List[Dict[str, Any]]] = []
+    cur: List[Dict[str, Any]] = []
+    gap_allowed = 180  # 3 min brief pause
+
+    for s in pts:
+        steps = int(s.get("steps") or 0)
+        hr = int(s.get("heart_rate") or 0)
+        active = steps >= 45 or (hr >= 115 and steps >= 15)
+        if active:
+            if cur and int(s["ts"]) - int(cur[-1]["ts"]) > gap_allowed:
+                if len(cur) >= 10:
+                    bouts.append(cur)
+                cur = []
+            cur.append(s)
+        else:
+            if cur and int(s["ts"]) - int(cur[-1]["ts"]) > gap_allowed:
+                if len(cur) >= 10:
+                    bouts.append(cur)
+                cur = []
+    if len(cur) >= 10:
+        bouts.append(cur)
+
+    saved = 0
+    now_s = now_str()
+    for bout in bouts:
+        start_ts = int(bout[0]["ts"])
+        end_ts = int(bout[-1]["ts"]) + 60
+        dur_min = max(1, int(round((end_ts - start_ts) / 60)))
+        started_at = ts_to_str(start_ts)
+        ended_at = ts_to_str(end_ts)
+        tot_steps = sum(int(x.get("steps") or 0) for x in bout)
+        tot_cal = sum(int(x.get("calories") or 0) for x in bout)
+        tot_dist = sum(int(x.get("distance_m") or 0) for x in bout)
+        hrs = [int(x["heart_rate"]) for x in bout if x.get("heart_rate")]
+        avg_hr = int(round(sum(hrs) / len(hrs))) if hrs else None
+        max_hr = max(hrs) if hrs else None
+        cadence = tot_steps / max(1, dur_min)
+        sport_type = "running" if (cadence >= 130 or (avg_hr and avg_hr >= 135)) else "walking"
+        title = _SPORT_LABELS.get(sport_type, "健走散步")
+
+        exists = conn.execute(
+            "SELECT id FROM workouts WHERE started_at = ? AND source = 'band_auto'",
+            (started_at,),
+        ).fetchone()
+        if exists:
+            conn.execute(
+                """
+                UPDATE workouts
+                SET ended_at = ?, duration_min = ?, sport_type = ?, title = ?,
+                    calories = ?, distance_m = ?, steps = ?, avg_hr = ?, max_hr = ?
+                WHERE id = ?
+                """,
+                (ended_at, dur_min, sport_type, title, tot_cal, tot_dist, tot_steps, avg_hr, max_hr, exists["id"]),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO workouts (
+                    started_at, ended_at, duration_min, sport_type, title,
+                    calories, distance_m, steps, avg_hr, max_hr, source, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'band_auto', '', ?)
+                """,
+                (started_at, ended_at, dur_min, sport_type, title, tot_cal, tot_dist, tot_steps, avg_hr, max_hr, now_s),
+            )
+        saved += 1
+    return saved
+
+
+def create_workout(
+    conn: sqlite3.Connection,
+    *,
+    started_at: str = "",
+    ended_at: str = "",
+    duration_min: int = 30,
+    sport_type: str = "running",
+    title: str = "",
+    calories: int = 0,
+    distance_m: int = 0,
+    steps: int = 0,
+    avg_hr: Optional[int] = None,
+    max_hr: Optional[int] = None,
+    source: str = "ai_mcp",
+    notes: str = "",
+) -> Dict[str, Any]:
+    now_s = now_str()
+    dur = max(1, int(duration_min or 30))
+    st = (started_at or "").strip() or now_s
+    et = (ended_at or "").strip()
+    if not et:
+        try:
+            dt = datetime.datetime.strptime(st[:19], "%Y-%m-%d %H:%M:%S")
+            et = (dt + datetime.timedelta(minutes=dur)).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            et = st
+    stype = (sport_type or "other").strip().lower()
+    t = (title or "").strip() or _SPORT_LABELS.get(stype, "运动训练")
+    cur = conn.execute(
+        """
+        INSERT INTO workouts (
+            started_at, ended_at, duration_min, sport_type, title,
+            calories, distance_m, steps, avg_hr, max_hr, source, notes, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            st,
+            et,
+            dur,
+            stype,
+            t,
+            max(0, int(calories or 0)),
+            max(0, int(distance_m or 0)),
+            max(0, int(steps or 0)),
+            int(avg_hr) if avg_hr is not None else None,
+            int(max_hr) if max_hr is not None else None,
+            (source or "ai_mcp").strip(),
+            (notes or "").strip(),
+            now_s,
+        ),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM workouts WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return dict(row)
+
+
+def delete_workout(conn: sqlite3.Connection, workout_id: int) -> bool:
+    cur = conn.execute("DELETE FROM workouts WHERE id = ?", (int(workout_id),))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def get_workout_overview(conn: sqlite3.Connection, days: int = 7, *, end_date: Optional[datetime.date] = None) -> Dict[str, Any]:
+    d_count = max(1, min(int(days), 30))
+    today_dt = end_date or now_dt().date()
+    dates = [(today_dt - datetime.timedelta(days=i)).strftime("%Y-%m-%d") for i in range(d_count - 1, -1, -1)]
+    today_str = dates[-1]
+    start_date = dates[0]
+
+    # Daily max from health_snapshots (band cumulative counters per day)
+    snap_rows = conn.execute(
+        """
+        SELECT SUBSTR(created_at, 1, 10) AS d,
+               MAX(steps) AS max_steps,
+               MAX(COALESCE(calories, 0)) AS max_cal,
+               MAX(COALESCE(standing_hours, 0)) AS max_stand
+        FROM health_snapshots
+        WHERE created_at >= ?
+        GROUP BY SUBSTR(created_at, 1, 10)
+        """,
+        (f"{start_date} 00:00:00",),
+    ).fetchall()
+    snap_by_day = {r["d"]: dict(r) for r in snap_rows}
+
+    # Minute-level sums from synced daily_details health_metrics
+    metric_rows = conn.execute(
+        """
+        SELECT SUBSTR(recorded_at, 1, 10) AS d,
+               metric_type,
+               SUM(value) AS total_val,
+               COUNT(*) AS active_mins
+        FROM health_metrics
+        WHERE metric_type IN ('steps', 'calories', 'distance_m')
+          AND recorded_at >= ?
+        GROUP BY SUBSTR(recorded_at, 1, 10), metric_type
+        """,
+        (f"{start_date} 00:00:00",),
+    ).fetchall()
+    metric_by_day: Dict[str, Dict[str, float]] = {}
+    active_min_by_day: Dict[str, int] = {}
+    for r in metric_rows:
+        d = r["d"]
+        metric_by_day.setdefault(d, {})[r["metric_type"]] = float(r["total_val"] or 0)
+        if r["metric_type"] == "steps":
+            active_min_by_day[d] = int(r["active_mins"] or 0)
+
+    # Recorded workout sessions
+    w_rows = conn.execute(
+        "SELECT * FROM workouts WHERE started_at >= ? AND started_at < ? ORDER BY started_at DESC LIMIT 60",
+        (f"{start_date} 00:00:00", str(today_dt + datetime.timedelta(days=1))),
+    ).fetchall()
+    workouts = [dict(r) for r in w_rows]
+    w_by_day: Dict[str, Dict[str, int]] = {}
+    for w in workouts:
+        d = str(w["started_at"] or "")[:10]
+        cur = w_by_day.setdefault(d, {"minutes": 0, "count": 0, "calories": 0, "distance_m": 0, "steps": 0})
+        cur["minutes"] += int(w.get("duration_min") or 0)
+        cur["count"] += 1
+        cur["calories"] += int(w.get("calories") or 0)
+        cur["distance_m"] += int(w.get("distance_m") or 0)
+        cur["steps"] += int(w.get("steps") or 0)
+
+    daily_series: List[Dict[str, Any]] = []
+    for d in dates:
+        sn = snap_by_day.get(d, {})
+        mm = metric_by_day.get(d, {})
+        wd = w_by_day.get(d, {})
+        steps = max(int(sn.get("max_steps") or 0), int(round(mm.get("steps") or 0)), int(wd.get("steps") or 0))
+        calories = max(int(sn.get("max_cal") or 0), int(round(mm.get("calories") or 0)), int(wd.get("calories") or 0))
+        distance_m = max(int(round(mm.get("distance_m") or 0)), int(wd.get("distance_m") or 0))
+        if distance_m == 0 and steps > 0:
+            distance_m = int(round(steps * 0.72))  # ~0.72m average stride fallback
+        standing_hours = int(sn.get("max_stand") or 0)
+        active_minutes = max(int(wd.get("minutes") or 0), int(active_min_by_day.get(d) or 0))
+        daily_series.append({
+            "date": d,
+            "steps_recorded": sn.get("max_steps") is not None or "steps" in mm or steps > 0,
+            "steps": steps,
+            "calories": calories,
+            "distance_m": distance_m,
+            "distance_km": round(distance_m / 1000.0, 2),
+            "standing_hours": standing_hours,
+            "active_minutes": active_minutes,
+            "workout_minutes": int(wd.get("minutes") or 0),
+            "workout_count": int(wd.get("count") or 0),
+        })
+
+    today_summary = dict(daily_series[-1]) if daily_series else {
+        "date": today_str,
+        "steps": 0,
+        "calories": 0,
+        "distance_m": 0,
+        "distance_km": 0.0,
+        "standing_hours": 0,
+        "active_minutes": 0,
+        "workout_minutes": 0,
+        "workout_count": 0,
+    }
+    today_summary["goal_steps"] = 8000
+    today_summary["steps_pct"] = min(100, int(round((today_summary["steps"] / 8000.0) * 100))) if today_summary["steps"] else 0
+
+    return {
+        "days": d_count,
+        "today": today_summary,
+        "daily_series": daily_series,
+        "workouts": workouts,
+        "total_workouts": len(workouts),
+        "total_workout_minutes": sum(int(w.get("duration_min") or 0) for w in workouts),
+    }
+
+
+def get_daily_rhythm_correlation(conn: sqlite3.Connection, date_str: Optional[str] = None) -> Dict[str, Any]:
+    """Build 24-hour aligned physiology (HR/stress/sleep) x movement (steps) x screen focus tracks."""
+    target = (date_str or now_dt().strftime("%Y-%m-%d"))[:10]
+    day_start = f"{target} 00:00:00"
+    day_end = f"{target} 23:59:59"
+
+    # 24 hourly buckets (0..23)
+    hours: List[Dict[str, Any]] = [
+        {
+            "hour": h,
+            "label": f"{h:02d}:00",
+            "avg_hr": None,
+            "avg_stress": None,
+            "steps": 0,
+            "focus_min": 0.0,
+            "study_min": 0.0,
+            "distraction_min": 0.0,
+            "neutral_min": 0.0,
+            "sleep_min": 0.0,
+            "top_app": "",
+        }
+        for h in range(24)
+    ]
+
+    # 1. Physiology (HR, stress, steps) from health_metrics
+    hr_by_h: Dict[int, List[float]] = {}
+    st_by_h: Dict[int, List[float]] = {}
+    hm_rows = conn.execute(
+        """
+        SELECT recorded_at, metric_type, value
+        FROM health_metrics
+        WHERE recorded_at >= ? AND recorded_at <= ?
+          AND metric_type IN ('heart_rate', 'stress', 'steps')
+        """,
+        (day_start, day_end),
+    ).fetchall()
+    for r in hm_rows:
+        try:
+            h = int(str(r["recorded_at"])[11:13])
+            if not (0 <= h < 24):
+                continue
+        except Exception:
+            continue
+        mt = r["metric_type"]
+        val = float(r["value"])
+        if mt == "heart_rate":
+            hr_by_h.setdefault(h, []).append(val)
+        elif mt == "stress":
+            st_by_h.setdefault(h, []).append(val)
+        elif mt == "steps":
+            hours[h]["steps"] += int(round(val))
+
+    # Fallback HR & step deltas from health_snapshots if health_metrics is sparse
+    snap_rows = conn.execute(
+        "SELECT created_at, heart_rate_bpm, steps, stress_score FROM health_snapshots WHERE created_at >= ? AND created_at <= ? ORDER BY created_at ASC",
+        (day_start, day_end),
+    ).fetchall()
+    prev_steps: Optional[int] = None
+    for r in snap_rows:
+        try:
+            h = int(str(r["created_at"])[11:13])
+            if not (0 <= h < 24):
+                continue
+        except Exception:
+            continue
+        if r["heart_rate_bpm"] is not None:
+            hr_by_h.setdefault(h, []).append(float(r["heart_rate_bpm"]))
+        if r["stress_score"] is not None:
+            st_by_h.setdefault(h, []).append(float(r["stress_score"]))
+        if r["steps"] is not None:
+            cur_st = int(r["steps"])
+            if prev_steps is not None and cur_st > prev_steps and hours[h]["steps"] == 0:
+                hours[h]["steps"] += cur_st - prev_steps
+            elif prev_steps is None and cur_st > 0 and hours[h]["steps"] == 0:
+                hours[h]["steps"] += cur_st
+            prev_steps = cur_st
+
+    for h in range(24):
+        if hr_by_h.get(h):
+            hours[h]["avg_hr"] = int(round(sum(hr_by_h[h]) / len(hr_by_h[h])))
+        if st_by_h.get(h):
+            hours[h]["avg_stress"] = int(round(sum(st_by_h[h]) / len(st_by_h[h])))
+
+    # 2. Sleep spans overlapping target day
+    sleep_spans: List[Dict[str, Any]] = []
+    sl_rows = conn.execute(
+        "SELECT bed_at, wakeup_at, total_minutes, deep_minutes, rem_minutes FROM sleep_sessions WHERE wakeup_at LIKE ? OR bed_at LIKE ? ORDER BY bed_ts ASC",
+        (f"{target}%", f"{target}%"),
+    ).fetchall()
+    day_dt0 = datetime.datetime.strptime(day_start, "%Y-%m-%d %H:%M:%S")
+    day_dt1 = datetime.datetime.strptime(day_end, "%Y-%m-%d %H:%M:%S")
+    for s in sl_rows:
+        try:
+            b_dt = datetime.datetime.strptime(str(s["bed_at"])[:19], "%Y-%m-%d %H:%M:%S")
+            w_dt = datetime.datetime.strptime(str(s["wakeup_at"])[:19], "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            continue
+        s0 = max(b_dt, day_dt0)
+        s1 = min(w_dt, day_dt1)
+        if s1 <= s0:
+            continue
+        start_min = int((s0 - day_dt0).total_seconds() // 60)
+        end_min = int((s1 - day_dt0).total_seconds() // 60)
+        sleep_spans.append({
+            "start_min": start_min,
+            "end_min": end_min,
+            "bed_at": s["bed_at"],
+            "wakeup_at": s["wakeup_at"],
+            "total_minutes": s["total_minutes"],
+        })
+        for h in range(24):
+            h0 = h * 60
+            h1 = (h + 1) * 60
+            ov = max(0, min(end_min, h1) - max(start_min, h0))
+            if ov > 0:
+                hours[h]["sleep_min"] += ov
+
+    # Attribute cross-hour samples only to the seconds inside each hour.
+    from evoke.db import db
+    from evoke.services.focus_stats import activity_details, activity_spans, summarize
+
+    start = datetime.datetime.fromisoformat(day_start)
+    hour = datetime.timedelta(hours=1)
+    spans, _, _ = activity_spans(conn, start, start + 24 * hour, db.get_monitor_config(conn))
+    hourly = [[] for _ in hours]
+    for begin, end, bucket, name in spans:
+        while begin < end:
+            edge = min(end, start + (begin.hour + 1) * hour)
+            hourly[begin.hour].append((begin, edge, bucket, name))
+            begin = edge
+    for h, parts in enumerate(hourly):
+        stats = summarize(parts)
+        top = stats["top_build"] + stats["top_study"] + stats["top_distraction"]
+        hours[h].update(activities=activity_details(parts), focus_min=stats["focus_minutes"], study_min=stats["study_minutes"],
+                        distraction_min=stats["distraction_minutes"], neutral_min=stats["neutral_minutes"],
+                        mixed_min=stats["mixed_minutes"],
+                        top_app=max(top, key=lambda item: item["minutes"])["app_name"] if top else "")
+
+    # 4. Compute 3 crisp correlation takeaways
+    peak_focus_h = max(hours, key=lambda x: x["focus_min"])
+    peak_dist_h = max(hours, key=lambda x: x["distraction_min"])
+    peak_move_h = max(hours, key=lambda x: x["steps"])
+
+    insights: List[Dict[str, str]] = []
+    if peak_focus_h["focus_min"] >= 5:
+        hr_note = f"，当时平均心率 {peak_focus_h['avg_hr']} bpm" if peak_focus_h["avg_hr"] else ""
+        insights.append({
+            "kind": "ok",
+            "title": "投入最多的小时",
+            "value": f"{peak_focus_h['hour']:02d}:00 - {(peak_focus_h['hour'] + 1) % 24:02d}:00",
+            "detail": f"专注 {peak_focus_h['focus_min']}m{hr_note}" + (f" · 主力 {peak_focus_h['top_app']}" if peak_focus_h["top_app"] else ""),
+        })
+    else:
+        insights.append({
+            "kind": "blue",
+            "title": "投入最多的小时",
+            "value": "暂无明显峰值",
+            "detail": "暂无单小时累计满 5 分钟的投入记录。",
+        })
+
+    if peak_dist_h["distraction_min"] >= 3:
+        st_note = f"，压力 {peak_dist_h['avg_stress']}" if peak_dist_h["avg_stress"] else ""
+        insights.append({
+            "kind": "warn",
+            "title": "分心最多的小时",
+            "value": f"{peak_dist_h['hour']:02d}:00 - {(peak_dist_h['hour'] + 1) % 24:02d}:00",
+            "detail": f"分心 {peak_dist_h['distraction_min']}m{st_note}" + (f" · 主要流向 {peak_dist_h['top_app']}" if peak_dist_h["top_app"] else ""),
+        })
+    else:
+        insights.append({
+            "kind": "ok",
+            "title": "分心控制状态",
+            "value": "未见明显峰值" if spans else "暂无屏幕记录",
+            "detail": "暂无单小时累计满 3 分钟的分心记录。",
+        })
+
+    if peak_move_h["steps"] >= 200:
+        insights.append({
+            "kind": "indigo",
+            "title": "体能活跃高峰",
+            "value": f"{peak_move_h['hour']:02d}:00 ({peak_move_h['steps']} 步)",
+            "detail": "适度走动有助于恢复后续专注力，建议久坐 60 分钟起身活动。",
+        })
+    else:
+        insights.append({
+            "kind": "warn",
+            "title": "步数记录",
+            "value": f"累计 {sum(x['steps'] for x in hours)} 步",
+            "detail": "步数可能尚未同步，无法据此判断久坐时长。",
+        })
+
+    return {
+        "date": target,
+        "hours": hours,
+        "sleep_spans": sleep_spans,
+        "insights": insights,
+    }

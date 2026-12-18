@@ -1,0 +1,246 @@
+        <!-- VIEW 1: TODAY WORKBENCH (4 AUTO-SWITCHING STATES) -->
+        <section id="tab-home" class="tab-panel col" style="gap: 18px;">
+          <header class="today-heading"><h1>今日工作台</h1><time id="today-date"></time><button class="btn btn-sm" id="day-jump" type="button">去专注 ↓</button></header>
+          <p id="day-sentence" class="day-sentence">正在读取睡眠和精力记录…</p>
+          <a class="today-coach hidden" id="today-coach" href="/insights/overview">
+            <span id="today-coach-label"></span><strong id="today-coach-tip"></strong><span>查看分析 ↗</span>
+          </a>
+          <div id="day-recap" class="day-recap">
+            <section class="card">
+              <div class="card-head"><h2 id="day-range">今天的活动</h2><a href="/insights/screen">完整时间线 ↗</a></div>
+              <div id="day-events" class="day-events" tabindex="0" aria-label="每半小时活动记录">正在读取活动记录…</div>
+            </section>
+            <section class="card">
+              <div class="card-head"><h2>设备使用</h2><strong id="day-total">—</strong></div>
+              <div id="day-devices"></div>
+              <div class="day-links">
+                <a href="/insights/workouts">今日运动 ↗<strong id="day-movement">—</strong><small id="day-sport"></small></a>
+                <a href="/insights/health">健康体征 ↗<strong id="day-pulse">—</strong><small id="day-vitals"></small></a>
+              </div>
+            </section>
+          </div>
+          <div class="north-star-bar" id="home-north-star">
+            <div class="row" style="gap: 10px; min-width: 0; flex: 1;">
+              <span class="eyebrow">长期目标</span>
+              <strong id="ns-title" style="font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">加载长期目标中...</strong>
+              <span id="ns-warning" class="chip warn hidden"></span>
+            </div>
+            <div class="row" style="gap: 6px;">
+              <span id="wb-rest-badge" class="chip indigo hidden">休息免打扰</span>
+              <span id="wb-state-badge" class="chip blue">待开始</span>
+
+            </div>
+          </div>
+
+          <!-- Distraction 3-Choice Prompt Banner (Appears when triggered) -->
+          <div id="wb-distract-banner" class="alert-banner danger hidden">
+            <div>
+              <strong id="wb-distract-app">当前为什么停下来？</strong>
+              <div class="card-sub" style="color: var(--text-2); margin-top: 2px;">无需自责，选一项让系统自动配合调整：</div>
+            </div>
+            <div class="row" style="gap: 8px;">
+              <button class="btn btn-warn btn-sm" onclick="submitDistractionChoice('stuck', this)">任务卡住 (帮拆解)</button>
+              <button class="btn btn-sm" onclick="submitDistractionChoice('tired', this)">累了休息 (15m免打扰)</button>
+              <button class="btn btn-primary btn-sm" onclick="submitDistractionChoice('research', this)">查资料 (临时白名单)</button>
+            </div>
+          </div>
+
+          <!-- 4-State Hero Stage -->
+          <div class="hero-stage col" id="home-hero-stage" style="gap: 18px;">
+            <div id="focus-checkin-alert" class="alert-banner hidden">
+              <div>
+                <strong id="checkin-alert-title">⏰ 请确认你在学习！</strong>
+                <div class="card-sub" id="checkin-alert-sub" style="color: var(--text-2); margin-top: 2px;">--</div>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="checkinFocus(this)">立即打卡 ✓</button>
+            </div>
+
+            <!-- Glanceable Top Energy + Core 1h Strip (hidden during zen focusing) -->
+            <div id="wb-pane-ready" class="col" style="gap: 16px;">
+              <div class="eyebrow" id="day-priority">今日计划</div>
+              <h2 class="hero-title-lg" id="wb-hero-task-title">今日核心专注</h2>
+              <div id="wb-micro-step-text"></div>
+            </div>
+
+            <!-- State 3: Low-Energy Recovery Mode -->
+            <div id="wb-pane-recovery" class="col hidden" style="gap: 14px;">
+              <div class="row" style="justify-content: space-between; align-items: flex-start;">
+                <div class="col" style="gap: 6px; flex: 1;">
+                  <div class="eyebrow" style="color: var(--indigo);">低精力模式</div>
+                  <div class="hero-title-lg">今天先放慢节奏，保住连续性最重要</div>
+                  <div id="wb-recovery-msg" style="font-size: 14px; color: var(--text-2); line-height: 1.55;">--</div>
+                </div>
+
+              </div>
+            </div>
+
+            <!-- State 4: Free Mode or Evening Review -->
+            <div id="wb-pane-free" class="col hidden" style="gap: 12px;">
+              <div class="row" style="justify-content: space-between; align-items: center;">
+                <div class="col" style="gap: 5px; flex: 1;">
+                  <div class="eyebrow" style="color: var(--ok);">自由与复盘</div>
+                  <div class="hero-title-lg" id="wb-free-title">今日核心任务已达成 · 自由支配时间</div>
+                  <div class="card-sub" id="wb-free-sub" style="font-size: 13.5px; color: var(--text-2);">分心监控已自动关闭，安心休息或自由浏览。</div>
+                </div>
+                <div class="row" style="gap: 8px;">
+                  <button class="btn btn-primary" onclick="switchTab('reviews')">查看复盘</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Focus Ring & Timer (Shared Idle Custom Launcher & Zen Focusing State) -->
+            <div class="focus-hero">
+              <div class="activity-clock" id="activity-clock">
+                <span id="activity-when"></span>
+                <strong id="activity-duration"></strong>
+                <span id="activity-label"></span>
+              </div>
+              <div class="focus-ring-box">
+                <svg width="176" height="176" viewBox="0 0 176 176">
+                  <circle cx="88" cy="88" r="74" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="10" />
+                  <circle id="focus-ring-arc" cx="88" cy="88" r="74" fill="none" stroke="#f59e0b" stroke-width="10"
+                          stroke-linecap="round" stroke-dasharray="464.96" stroke-dashoffset="0"
+                          style="transition: stroke-dashoffset 0.5s ease;" />
+                </svg>
+                <div class="ring-center">
+                  <div class="focus-time-big" id="focus-timer-text">25:00</div>
+                  <div class="ring-sub" id="focus-ring-sub">准备就绪</div>
+                </div>
+              </div>
+
+              <div id="focus-idle-pane" class="col" style="gap: 12px;">
+
+                <div id="detected-activities" class="activity-totals"></div>
+                <input type="hidden" id="focus-title" value="深度专注学习" placeholder="此刻准备产出什么？" />
+                <details id="manual-focus">
+                  <summary>手动计时</summary>
+                  <div class="launch-controls">
+                  <div class="seg-group" id="focus-preset-seg" role="group" aria-label="专注时长">
+                    <button type="button" class="seg-btn" onclick="setFocusPreset(8, this)" aria-pressed="false">8 分</button>
+                    <button type="button" class="seg-btn active amber" onclick="setFocusPreset(25, this)" aria-pressed="true">25 分</button>
+                    <button type="button" class="seg-btn" onclick="setFocusPreset(45, this)" aria-pressed="false">45 分</button>
+                    <button type="button" class="seg-btn" onclick="setFocusPreset(60, this)" aria-pressed="false">60 分</button>
+                  </div>
+                  <select hidden aria-label="提醒强度" id="focus-strict-sel" style="width: 96px; flex: 0 0 auto;">
+                    <option value="gentle">温和</option>
+                    <option value="normal" selected>标准</option>
+                    <option value="strict">严格</option>
+                  </select>
+                  <button class="btn btn-primary" id="btn-focus-start" onclick="startFocus(this)">开始专注</button>
+                  </div>
+                </details>
+              </div>
+
+              <div id="focus-active-pane" class="col hidden" style="gap: 12px;">
+                <div>
+                  <div class="eyebrow" style="color: var(--ok);">专注中</div>
+                  <div class="card-title" style="font-size: 20px; margin-top: 4px;">
+                    <span id="focus-active-title">--</span>
+                    <span id="focus-active-strict" class="chip ok">标准</span>
+                  </div>
+                  <div id="focus-active-deliverable" class="card-sub hidden" style="color: #fbbf24; margin-top: 4px; font-size: 13px;"></div>
+                  <div class="card-sub" id="focus-active-meta" style="margin-top: 4px;">--</div>
+                </div>
+                <div class="row">
+                  <button class="btn btn-ok" onclick="checkinFocus(this)">已打卡 ✓</button>
+                  <button class="btn" onclick="extendFocusNow(this)">+5 分钟</button>
+                  <button class="btn btn-danger" onclick="stopFocus('completed', true, this)">完成任务</button>
+                  <button class="btn btn-ghost" onclick="stopFocus('aborted', false, this)">提前中止</button>
+                </div>
+                <div class="row" style="gap: 6px; padding-top: 4px; border-top: 1px solid var(--border);">
+                  <span class="card-sub">遇到阻力？</span>
+                  <button class="btn btn-ghost btn-sm" onclick="submitDistractionChoice('stuck', this)">任务卡住</button>
+                  <button class="btn btn-ghost btn-sm" onclick="submitDistractionChoice('tired', this)">累了休息 15m</button>
+                  <button class="btn btn-ghost btn-sm" onclick="submitDistractionChoice('research', this)">临时查资料</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="daily-summary">
+            <div><span>今日精力</span><strong id="wb-energy-score">--</strong><span id="wb-energy-sub"></span></div>
+            <div><span>手动专注</span><strong id="wb-core-prog-text">0 / 60 min</strong>
+              <div class="progress-pill-track"><div class="progress-pill-fill" id="wb-core-prog-fill" style="width:0%"></div></div>
+            </div>
+          </div>
+
+          <!-- Streamlined 2-Layer Action & Glanceable Telemetry (Hidden in Zen Focus mode) -->
+          <div id="home-nonfocus-sections" class="col" style="gap: 16px;">
+            <div id="wb-output-nudge" class="alert-banner hidden" style="font-size: 12.5px;"></div>
+
+            <!-- Layer 2: Today's Priority Tasks + Upcoming Schedule & Agent Sync -->
+            <div class="grid-2">
+              <div class="card col">
+                <div class="card-head" style="margin-bottom: 6px;">
+                  <div>
+                    <div class="card-title">今日计划</div>
+                    <div class="card-sub">按优先级排列，时长来自前台使用记录</div>
+                  </div>
+                  <button class="btn btn-ghost btn-sm" onclick="switchTab('schedule')">全部待办 ↗</button>
+                </div>
+                <div class="item-list" id="wb-top-tasks-list"></div>
+              </div>
+
+              <div class="card col" style="gap: 12px;">
+                <div class="card-head" style="margin-bottom: 0;">
+                  <div>
+                    <div class="card-title">接下来</div>
+                    <div class="card-sub">今日日程与手环提醒</div>
+                  </div>
+
+                </div>
+
+                <div class="feed" id="home-timeline" style="max-height: 170px; overflow-y: auto;"></div>
+              </div>
+            </div>
+
+            <!-- Layer 3: Compact Glanceable Telemetry Strip (Deep-linked to Insights) -->
+            <details><summary>天气与最近同步数据</summary>
+            <div class="wb-telemetry-strip">
+              <a class="wb-mini-link" href="/insights/health" onclick="event.preventDefault(); switchTab('insights', 'health');">
+                <div class="col" style="gap: 3px;">
+                  <span class="card-sub">健康体征</span>
+                  <strong style="font-size: 15px;">心率 <span id="m-hr">--</span> · 睡眠 <span id="m-sleep">--</span></strong>
+                  <span class="card-sub">血氧 <span id="m-spo2">--</span> · 压力 <span id="m-stress">--</span></span>
+                </div>
+                <span class="chip blue">体征 ↗</span>
+              </a>
+
+              <a class="wb-mini-link" href="/insights/workouts" onclick="event.preventDefault(); switchTab('insights', 'workouts');">
+                <div class="col" style="gap: 3px;">
+                  <span class="card-sub">今日运动</span>
+                  <strong style="font-size: 15px;" id="wb-strip-steps"><span id="m-steps">--</span> 步</strong>
+                  <span class="card-sub" id="wb-strip-cal">0 kcal · 0.0km</span>
+                </div>
+                <span class="chip warn">运动 ↗</span>
+              </a>
+
+              <a class="wb-mini-link" href="/insights/screen" onclick="event.preventDefault(); switchTab('insights', 'screen');">
+                <div class="col" style="gap: 3px; min-width: 0; flex: 1;">
+                  <span class="card-sub">Mac 屏幕专注</span>
+                  <strong style="font-size: 15px; color: var(--ok);" id="m-focus-ratio">—</strong>
+                  <span class="card-sub" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    <span id="home-mac-app">检测中...</span> · <span id="home-mac-cat">neutral</span>
+                  </span>
+                </div>
+                <span class="chip ok">屏幕 ↗</span>
+              </a>
+
+              <div class="wb-mini-link" style="cursor: default;">
+                <div class="col" style="gap: 4px; flex: 1;">
+                  <div class="row" style="justify-content: space-between; width: 100%;">
+                    <span class="card-sub"><span id="w-city">Beijing</span> · <strong id="w-temp" style="color:var(--text);">--°C</strong> <span id="w-cond" style="color:var(--blue);"></span></span>
+                  </div>
+                  <div class="row" style="justify-content: space-between; width: 100%;">
+                    <span class="card-sub">手环勿扰 (DND)</span>
+                    <label class="switch" style="transform: scale(0.84); transform-origin: right center;">
+                      <input type="checkbox" id="dnd-toggle" disabled />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+            </details>
+          </div>
+        </section>

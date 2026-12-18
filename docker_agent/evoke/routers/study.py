@@ -23,7 +23,7 @@ from evoke.services.study_service import (
     start_study_focus,
     stop_study_focus,
 )
-from evoke.state import app_state
+from evoke.state import app_state, event_bus
 from evoke.utils import normalize_dt_str, now_dt, now_str, parse_hhmm
 
 router = APIRouter()
@@ -38,7 +38,7 @@ async def get_monitor_config() -> Dict[str, Any]:
 @router.put("/api/monitor/config")
 async def update_monitor_config(req: MonitorConfigReq) -> Dict[str, Any]:
     updates = req.model_dump(exclude_none=True)
-    for field in ("active_hours_start", "active_hours_end"):
+    for field in ("active_hours_start", "active_hours_end", "bedtime_target"):
         if field in updates:
             try:
                 _, _, updates[field] = parse_hhmm(str(updates[field]))
@@ -81,7 +81,15 @@ async def collect_monitor_snapshot() -> Dict[str, Any]:
 async def list_study_tasks() -> Dict[str, Any]:
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM study_tasks ORDER BY CASE status WHEN 'overdue' THEN 0 WHEN 'active' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END, id DESC"
+            """
+            SELECT st.*, gp.title AS project_title, gp.kind AS project_kind
+            FROM study_tasks st
+            LEFT JOIN goals_projects gp ON gp.id = st.project_id
+            ORDER BY
+                CASE st.status WHEN 'overdue' THEN 0 WHEN 'active' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,
+                CASE st.priority_tier WHEN 'core' THEN 0 WHEN 'secondary' THEN 1 ELSE 2 END,
+                st.id DESC
+            """
         ).fetchall()
         return {"ok": True, "tasks": [dict(r) for r in rows]}
 
@@ -93,12 +101,15 @@ async def create_study_task(req: StudyTaskReq) -> Dict[str, Any]:
         dl_s = normalize_dt_str(req.deadline, allow_empty=True)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    tier = req.priority_tier if req.priority_tier in ("core", "secondary", "normal") else "normal"
+    tkind = req.task_kind if req.task_kind in ("build", "study", "general") else "general"
     with db.transaction() as conn:
         cur = conn.execute(
             """
             INSERT INTO study_tasks (
-                title, subject, planned_minutes, scheduled_time, deadline, strictness, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                title, subject, planned_minutes, scheduled_time, deadline, strictness, status,
+                project_id, priority_tier, task_kind, first_step_8m, is_recovery, scheduled_date, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 req.title.strip() or "学习任务",
@@ -108,11 +119,21 @@ async def create_study_task(req: StudyTaskReq) -> Dict[str, Any]:
                 dl_s,
                 req.strictness if req.strictness in ("gentle", "normal", "strict") else "normal",
                 req.status if req.status in ("pending", "active", "completed", "overdue") else "pending",
+                req.project_id,
+                tier,
+                tkind,
+                req.first_step_8m.strip(),
+                1 if req.is_recovery else 0,
+                (req.scheduled_date or "").strip()[:10],
                 now_str(),
             ),
         )
-        row = conn.execute("SELECT * FROM study_tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
-        return {"ok": True, "task": dict(row)}
+        row = conn.execute(
+            "SELECT st.*, gp.title AS project_title FROM study_tasks st LEFT JOIN goals_projects gp ON gp.id = st.project_id WHERE st.id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+    event_bus.broadcast("workbench_update", {"reason": "task_created"})
+    return {"ok": True, "task": dict(row)}
 
 
 @router.put("/api/study/tasks/{task_id}")
@@ -124,12 +145,16 @@ async def update_study_task(task_id: int, req: StudyTaskReq) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     status = req.status if req.status in ("pending", "active", "completed", "overdue") else "pending"
     completed_at = now_str() if status == "completed" else ""
+    tier = req.priority_tier if req.priority_tier in ("core", "secondary", "normal") else "normal"
+    tkind = req.task_kind if req.task_kind in ("build", "study", "general") else "general"
     with db.transaction() as conn:
         conn.execute(
             """
             UPDATE study_tasks
             SET title = ?, subject = ?, planned_minutes = ?, scheduled_time = ?, deadline = ?,
                 strictness = ?, status = ?, completed_at = ?,
+                project_id = ?, priority_tier = ?, task_kind = ?, first_step_8m = ?,
+                is_recovery = ?, scheduled_date = ?,
                 overdue_alerted = CASE WHEN ? IN ('pending', 'active') THEN 0 ELSE overdue_alerted END
             WHERE id = ?
             """,
@@ -142,20 +167,31 @@ async def update_study_task(task_id: int, req: StudyTaskReq) -> Dict[str, Any]:
                 req.strictness if req.strictness in ("gentle", "normal", "strict") else "normal",
                 status,
                 completed_at,
+                req.project_id,
+                tier,
+                tkind,
+                req.first_step_8m.strip(),
+                1 if req.is_recovery else 0,
+                (req.scheduled_date or "").strip()[:10],
                 status,
                 task_id,
             ),
         )
-        row = conn.execute("SELECT * FROM study_tasks WHERE id = ?", (task_id,)).fetchone()
+        row = conn.execute(
+            "SELECT st.*, gp.title AS project_title FROM study_tasks st LEFT JOIN goals_projects gp ON gp.id = st.project_id WHERE st.id = ?",
+            (task_id,),
+        ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="学习任务不存在")
-        return {"ok": True, "task": dict(row)}
+    event_bus.broadcast("workbench_update", {"reason": "task_updated"})
+    return {"ok": True, "task": dict(row)}
 
 
 @router.delete("/api/study/tasks/{task_id}")
 async def delete_study_task(task_id: int) -> Dict[str, Any]:
     with db.transaction() as conn:
         conn.execute("DELETE FROM study_tasks WHERE id = ?", (task_id,))
+    event_bus.broadcast("workbench_update", {"reason": "task_deleted"})
     return {"ok": True, "deleted_id": task_id}
 
 
@@ -211,7 +247,7 @@ async def activity_summary() -> Dict[str, Any]:
     distract_min = round(cat_sec.get("distraction", 0) / 60, 1)
     neutral_min = round(cat_sec.get("neutral", 0) / 60, 1)
     tracked = focus_min + distract_min
-    ratio = round((focus_min / tracked) * 100) if tracked > 0 else 100
+    ratio = round((focus_min / tracked) * 100) if tracked > 0 else None
 
     live_win = dict(app_state.current_mac_app)
     if cfg.get("mac_monitor_enabled", True) and not live_win.get("app_name"):

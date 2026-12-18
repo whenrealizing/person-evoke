@@ -1,0 +1,273 @@
+  <!-- MODALS -->
+  <!-- One-Day Goal Wizard Modal -->
+  <div id="modal-wizard" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-wizard')">
+    <div class="modal">
+      <div class="modal-head"><h3>一日目标梳理向导</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-wizard')">✕</button></div>
+      <div class="field"><span class="field-label">1. 一句话长期方向（你想成为什么/做出什么）</span><input id="wiz-long-term" placeholder="例如：一年内打造出能产生真实外部反馈的 AI 个人效率产品" /></div>
+      <div class="field"><span class="field-label">2. 最差结果警示（不行动会怎样，用于保持清醒）</span><input id="wiz-worst-case" placeholder="例如：一直停留在看教程和本地半成品，半年后毫无公开产出" /></div>
+      <div class="field"><span class="field-label">3. 年度重点项目 (选填)</span><input id="wiz-yearly" placeholder="例如：完成 Person Evoke 产品化与公开迭代" /></div>
+      <div class="field"><span class="field-label">4. 本月重点项目 (选填)</span><input id="wiz-monthly" placeholder="例如：上线并发布复盘与手环联动新版本" /></div>
+      <div class="field"><span class="field-label">5. 一个 30 分钟短期尝试 (选填)</span><input id="wiz-exp" placeholder="例如：写一版演示文案并录屏发给 3 位朋友" /></div>
+      <div class="field"><span class="field-label">6. 今天只要 8 分钟就能动起来的第一步</span><input id="wiz-step8m" placeholder="例如：新建发布笔记草稿，写出 3 条核心亮点" /></div>
+      <div class="row" style="justify-content: flex-end;">
+        <button class="btn" onclick="closeModal('modal-wizard')">取消</button>
+        <button class="btn btn-primary" onclick="submitOneDayWizard(this)">生成并落地</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Goal/Project Modal -->
+  <div id="modal-goal" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-goal')">
+    <div class="modal">
+      <div class="modal-head"><h3 id="goal-modal-title">新建目标 / 项目</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-goal')">✕</button></div>
+      <div class="row">
+        <div class="field">
+          <span class="field-label">层级类型</span>
+          <select id="goal-kind">
+            <option value="long_term">长期目标</option>
+            <option value="yearly">年度重点项目</option>
+            <option value="monthly" selected>月度重点项目</option>
+            <option value="experiment_30m">30 分钟短期尝试</option>
+          </select>
+        </div>
+        <div class="field">
+          <span class="field-label">状态</span>
+          <select id="goal-status">
+            <option value="active">进行中</option>
+            <option value="paused">已暂停</option>
+            <option value="completed">已完成</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><span class="field-label">名称</span><input id="goal-title" /></div>
+      <div class="field"><span class="field-label">目标产出描述</span><textarea id="goal-desc" style="min-height: 70px;"></textarea></div>
+      <div class="field"><span class="field-label">最差结果警示 (长期目标适用)</span><input id="goal-worst" /></div>
+      <div class="row">
+        <div class="field"><span class="field-label">目标日期 (选填)</span><input id="goal-target-date" type="date" /></div>
+        <div class="field"><span class="field-label">进度 (%)</span><input id="goal-pct" type="number" min="0" max="100" value="0" /></div>
+      </div>
+      <div class="row" style="justify-content: flex-end;">
+        <button class="btn" onclick="closeModal('modal-goal')">取消</button>
+        <button class="btn btn-primary" onclick="submitGoalForm(this)">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Project Log Modal -->
+  <div id="modal-project-log" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-project-log')">
+    <div class="modal">
+      <div class="modal-head"><div><h3>记录项目进展</h3><div class="card-sub" id="plog-modal-sub">--</div></div><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-project-log')">✕</button></div>
+      <div class="field">
+        <span class="field-label">进展类型（严格区分学习准备与公开发布）</span>
+        <select id="plog-type">
+          <option value="study_prep">📚 学习准备（看资料、听课、记笔记）</option>
+          <option value="internal_build">🛠 内部推进（写草稿、本地编码制作）</option>
+          <option value="public_release">🚀 公开发布（发出文章、上线版本、外部验证）</option>
+        </select>
+      </div>
+      <div class="field"><span class="field-label">做了什么 / 发布了什么</span><input id="plog-title" placeholder="例如：发布第一版 Demo 视频到小红书 / 完成核心模块编码" /></div>
+      <div class="field"><span class="field-label">补充细节 (选填)</span><textarea id="plog-detail" style="min-height: 70px;"></textarea></div>
+      <div class="field"><span class="field-label">发布链接 (公开发布选填)</span><input id="plog-url" placeholder="https://..." /></div>
+      <div class="row" style="justify-content: flex-end;">
+        <button class="btn" onclick="closeModal('modal-project-log')">取消</button>
+        <button class="btn btn-primary" onclick="submitProjectLog(this)">保存记录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Note Modal -->
+  <div id="modal-note" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-note')">
+    <div class="modal">
+      <div class="modal-head"><h3>新建思考笔记</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-note')">✕</button></div>
+      <div class="field"><span class="field-label">标题</span><input id="note-title" /></div>
+      <div class="field"><span class="field-label">正文思考</span><textarea id="note-content" style="min-height: 110px;"></textarea></div>
+      <div class="row">
+        <div class="field"><span class="field-label">标签（逗号分隔）</span><input id="note-tags" placeholder="产品, AI, 健康" /></div>
+        <div class="field">
+          <span class="field-label">来源</span>
+          <select id="note-source">
+            <option value="manual">手动记录</option>
+            <option value="review">每日复盘沉淀</option>
+            <option value="external_ai">外部 AI 对话灵感</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="justify-content: flex-end;">
+        <button class="btn" onclick="closeModal('modal-note')">取消</button>
+        <button class="btn btn-primary" onclick="submitNoteForm(this)">保存笔记</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stuck Breakdown Modal -->
+  <div id="modal-stuck-help" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-stuck-help')">
+    <div class="modal">
+      <div class="modal-head"><h3>任务卡住？拆成毫无压力的一小步</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-stuck-help')">✕</button></div>
+      <div class="card-sub" id="stuck-context-tip" style="color: var(--text-2); font-size: 13px;">--</div>
+      <div class="field">
+        <span class="field-label">只写一个 8 分钟就能完成的最小动作：</span>
+        <input id="stuck-next-step-input" placeholder="例如：只打开文件写出 3 行伪代码或列 3 个标题" />
+      </div>
+      <div class="row" style="justify-content: flex-end;">
+        <button class="btn" onclick="closeModal('modal-stuck-help')">稍后再说</button>
+        <button class="btn btn-primary" onclick="startStuckMicroStep(this)">用这一步重启 8 分钟</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified Schedule Modal -->
+  <div id="modal-schedule" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-schedule')">
+    <div class="modal" style="max-width: 560px;">
+      <div class="modal-head">
+        <h3 id="sched-modal-title">新建日程</h3>
+        <button class="btn btn-ghost btn-icon" onclick="closeModal('modal-schedule')">✕</button>
+      </div>
+      <div class="row">
+        <div class="field" style="flex: 1;">
+          <span class="field-label">日程类型</span>
+          <select id="sched-kind" onchange="onSchedKindChange()">
+            <option value="recurring">循环日程 / 习惯块</option>
+            <option value="event">单次日历事件</option>
+          </select>
+        </div>
+        <div class="field" style="flex: 2;">
+          <span class="field-label">标题</span>
+          <input id="sched-title" placeholder="例如：英语精听启动 / 深度开发" />
+        </div>
+      </div>
+
+      <div id="sched-recurring-fields" class="col" style="gap: 10px;">
+        <div class="row">
+          <div class="field"><span class="field-label">开始时间</span><input id="sched-time" type="time" value="09:00" /></div>
+          <div class="field"><span class="field-label">结束时间 (选填)</span><input id="sched-end-time" type="time" /></div>
+          <div class="field">
+            <span class="field-label">重复周期</span>
+            <select id="sched-mode" onchange="toggleSchedWeekdayBox()">
+              <option value="everyday">每天</option>
+              <option value="workday">工作日</option>
+              <option value="mon_to_fri">周一至周五</option>
+              <option value="weekend">周末</option>
+              <option value="once">仅一次</option>
+              <option value="custom">自定义星期</option>
+            </select>
+          </div>
+        </div>
+        <div id="sched-wd-wrap" class="field hidden"><span class="field-label">选择重复星期</span><div class="wd-pills" id="sched-wd-pills"></div></div>
+      </div>
+
+      <div id="sched-event-fields" class="col hidden" style="gap: 10px;">
+        <div class="row">
+          <div class="field"><span class="field-label">开始时间</span><input id="sched-ev-start" type="datetime-local" /></div>
+          <div class="field"><span class="field-label">结束时间</span><input id="sched-ev-end" type="datetime-local" /></div>
+        </div>
+        <div class="row">
+          <div class="field"><span class="field-label">地点 (选填)</span><input id="sched-loc" placeholder="例如：家 / 书房" /></div>
+          <div class="switch-row" style="flex:1;"><span class="switch-label">全天事件</span><label class="switch"><input type="checkbox" id="sched-allday" /><span class="switch-slider"></span></label></div>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label">提醒文案 / 备注</span>
+        <input id="sched-msg" placeholder="留空则默认使用标题" />
+      </div>
+
+      <div class="col" style="gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid var(--border);">
+        <div class="row" style="justify-content: space-between; align-items: center;">
+          <span class="field-label" style="margin: 0;">触达方式（可多选，互不冲突）</span>
+          <span class="card-sub" id="sched-alarm-slot-hint">硬件闹钟槽位：0/10</span>
+        </div>
+        <div class="switch-row"><span class="switch-label">📅 同步到手环日历</span><label class="switch"><input type="checkbox" id="sched-sync-cal" checked /><span class="switch-slider"></span></label></div>
+        <div class="switch-row"><span class="switch-label">🔔 绑定手环硬件闹钟</span><label class="switch"><input type="checkbox" id="sched-sync-alarm" /><span class="switch-slider"></span></label></div>
+        <div class="switch-row"><span class="switch-label">📲 后台到点推送完整文案</span><label class="switch"><input type="checkbox" id="sched-push" checked /><span class="switch-slider"></span></label></div>
+        <div class="row" style="gap: 12px; align-items: center;">
+          <div class="switch-row" style="flex: 1;"><span class="switch-label">推送伴随马达震动</span><label class="switch"><input type="checkbox" id="sched-vib" /><span class="switch-slider"></span></label></div>
+          <div class="field" style="width: 130px;"><span class="field-label">日历提前提醒(分)</span><input id="sched-notify-min" type="number" min="0" value="5" /></div>
+        </div>
+      </div>
+
+      <div class="switch-row"><span class="switch-label">立即启用</span><label class="switch"><input type="checkbox" id="sched-enabled" checked /><span class="switch-slider"></span></label></div>
+      <div class="row" style="justify-content: flex-end;">
+        <button class="btn" onclick="closeModal('modal-schedule')">取消</button>
+        <button class="btn btn-primary" onclick="submitUnifiedSchedule(this)">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified Schedule Import Modal -->
+  <div id="modal-schedule-import" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-schedule-import')">
+    <div class="modal" style="max-width: 560px;">
+      <div class="modal-head">
+        <h3>导入日程（批量文本 / .ics）</h3>
+        <button class="btn btn-ghost btn-icon" onclick="closeModal('modal-schedule-import')">✕</button>
+      </div>
+      <div class="seg-group" id="sched-import-seg">
+        <button type="button" class="seg-btn active amber" data-itab="text" onclick="switchImportTab('text')">批量文本导入</button>
+        <button type="button" class="seg-btn" data-itab="ics" onclick="switchImportTab('ics')">导入 .ics 日历</button>
+      </div>
+
+      <div id="import-panel-text" class="col" style="gap: 10px;">
+        <div class="row">
+          <button class="btn btn-sm" onclick="applyTemplate('workday')">工作日模板</button>
+          <button class="btn btn-sm" onclick="applyTemplate('focus')">专注块模板</button>
+        </div>
+        <textarea id="sched-batch-text" placeholder="09:00 起床 + 英语听力 | 每天&#10;14:00 深度开发 | 工作日"></textarea>
+        <div class="switch-row"><span class="switch-label">同步到手环日历</span><label class="switch"><input type="checkbox" id="sched-batch-cal" checked /><span class="switch-slider"></span></label></div>
+        <div class="switch-row"><span class="switch-label">同时绑定手环硬件闹钟</span><label class="switch"><input type="checkbox" id="sched-batch-alarm" /><span class="switch-slider"></span></label></div>
+        <div class="switch-row"><span class="switch-label">导入前清空现有循环日程</span><label class="switch"><input type="checkbox" id="sched-batch-replace" /><span class="switch-slider"></span></label></div>
+        <div class="row" style="justify-content: flex-end;">
+          <button class="btn" onclick="closeModal('modal-schedule-import')">取消</button>
+          <button class="btn btn-primary" onclick="submitUnifiedBatchImport(this)">导入</button>
+        </div>
+      </div>
+
+      <div id="import-panel-ics" class="col hidden" style="gap: 10px;">
+        <div class="field"><span class="field-label">选择 .ics 文件</span><input id="ics-file" type="file" accept=".ics,text/calendar" onchange="readIcsFile(event)" /></div>
+        <div class="field"><span class="field-label">或粘贴 VEVENT 文本</span><textarea id="ics-content"></textarea></div>
+        <div class="switch-row"><span class="switch-label">导入后立即同步到手环</span><label class="switch"><input type="checkbox" id="ics-sync-band" checked /><span class="switch-slider"></span></label></div>
+        <div class="row" style="justify-content: flex-end;">
+          <button class="btn" onclick="closeModal('modal-schedule-import')">取消</button>
+          <button class="btn btn-primary" onclick="submitIcsImport(this)">解析并导入</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Study / Project Task Modal -->
+  <div id="modal-task" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-task')">
+    <div class="modal">
+      <div class="modal-head"><h3 id="task-modal-title">新建待办任务</h3><button class="btn btn-ghost btn-icon" onclick="closeModal('modal-task')">✕</button></div>
+      <div class="row"><div class="field"><span class="field-label">任务名称</span><input id="task-title" /></div><div class="field"><span class="field-label">分类/科目</span><input id="task-subject" value="核心产出" /></div></div>
+      <div class="row">
+        <div class="field"><span class="field-label">关联项目</span><select id="task-project-id"><option value="">不关联项目</option></select></div>
+        <div class="field"><span class="field-label">优先级</span><select id="task-priority-tier"><option value="core">今日核心 (Top 1)</option><option value="secondary">次要重点 (Top 3)</option><option value="normal">普通待办</option></select></div>
+      </div>
+      <div class="row">
+        <div class="field"><span class="field-label">任务性质</span><select id="task-kind"><option value="build">制作/产出</option><option value="study">学习准备</option><option value="general">通用</option></select></div>
+        <div class="field"><span class="field-label">预计时长(分)</span><input id="task-mins" type="number" min="5" value="45" /></div>
+      </div>
+      <div class="field"><span class="field-label">8 分钟起步第一步（拆解到毫无难度）</span><input id="task-first-step" placeholder="例如：打开文件并写出标题与 3 条大纲" /></div>
+      <div class="row">
+        <label class="field">计划开始<input id="task-start" type="datetime-local" /></label>
+        <div class="field"><span class="field-label">截止时间(选填)</span><input id="task-deadline" type="datetime-local" /></div>
+        <div class="field"><span class="field-label">严格度</span><select id="task-strictness"><option value="gentle">温和</option><option value="normal" selected>标准</option><option value="strict">严格</option></select></div>
+      </div>
+      <div class="row" style="justify-content: flex-end;"><button class="btn" onclick="closeModal('modal-task')">取消</button><button class="btn btn-primary" onclick="submitStudyTask(this)">保存</button></div>
+    </div>
+  </div>
+
+  <!-- Device Management Modal -->
+  <div id="modal-devices" class="modal-backdrop hidden" onclick="backdropClose(event, 'modal-devices')">
+    <div class="modal" style="max-width: 640px;">
+      <div class="modal-head">
+        <div>
+          <h3>跨设备别名与分类管理</h3>
+          <div class="card-sub" style="margin-top: 2px;">可区分多台 iPhone / iPad / Mac，并将闲置旧设备隐藏</div>
+        </div>
+        <button class="btn btn-ghost btn-icon" onclick="closeModal('modal-devices')">✕</button>
+      </div>
+      <div id="devices-modal-list" class="col" style="gap: 8px;"></div>
+      <div class="row" style="justify-content: flex-end;">
+        <button class="btn" onclick="closeModal('modal-devices')">关闭</button>
+      </div>
+    </div>
+  </div>
